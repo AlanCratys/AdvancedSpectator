@@ -5,6 +5,7 @@
   <img alt="Lethal Company V81" src="https://img.shields.io/badge/Lethal%20Company-V81-E35B18?style=flat-square&labelColor=24282C">
   <img alt="BepInEx 5" src="https://img.shields.io/badge/BepInEx-5-526D82?style=flat-square&labelColor=24282C">
   <img alt="Client-Side" src="https://img.shields.io/badge/Client--Side-Yes-2F8F6B?style=flat-square&labelColor=24282C">
+  <img alt="AI Assisted" src="https://img.shields.io/badge/AI-Assisted-7A5AF8?style=flat-square&labelColor=24282C">
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-E35B18?style=flat-square&labelColor=24282C"></a>
 </p>
 
@@ -70,6 +71,8 @@
 
 完整许可、致谢与源码编译说明见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md) 和 [BUILD.md](BUILD.md)。
 
+> **AI 辅助开发声明**：本模组的代码、文档与测试均在 AI 辅助下独立完成，并已勾选 Thunderstore `AI Generated` 标签以供区分。
+
 </details>
 
 <details>
@@ -122,5 +125,7 @@ Every shortcut can be rebound under `[Keys]` in `BepInEx/config/ALAN_TEAM.Advanc
 - **Works nicely with**: `LethalChinese` (auto-enables Chinese UI), `MoreCompany` (hides blocking cosmetics in POV), and `Enhanced Spectator` (cross-compatible spectator chat).
 
 See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for license, attribution, and source build details.
+
+> **AI Disclosure**: This mod's code, documentation, and tests were independently developed with AI assistance and tagged with `AI Generated` on Thunderstore for transparency.
 
 </details>

@@ -42,4 +42,4 @@ repository = "https://thunderstore.io"
 communities = ["lethal-company"]
 
 [publish.categories]
-lethal-company = ["mods", "bepinex", "clientside"]
+lethal-company = ["mods", "bepinex", "clientside", "tweaks-and-quality-of-life", "ai-generated"]

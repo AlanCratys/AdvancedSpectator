@@ -2,6 +2,8 @@
 
 Copyright 2026 ALAN_TEAM. Original code and generated icon are licensed under GPL-3.0-only. The full license (`LICENSE`) and complete corresponding source (`Source/`) accompany the package.
 
+This independent implementation, its documentation, and its tests were created with AI assistance and are tagged as `AI Generated` on Thunderstore.
+
 ## Design Inspiration & Protocol Interoperability
 
 - [Advanced Features](https://github.com/unluckyjori/Advanced-Features) (MIT License, by unluckyjori) and [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) (GPL-3.0, by Auuueser) informed the spectator HUD visual language and interaction design.
