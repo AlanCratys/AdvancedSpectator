@@ -1,0 +1,9 @@
+{
+  "name": "AdvancedSpectator",
+  "version_number": "2.0.0",
+  "website_url": "https://github.com/AlanCratys/AdvancedSpectator",
+  "description": "Single-camera crew spectating with 12 cinematic styles, first person, corridor tracking and animated mission reports. 单镜头观战、队友卡片、动态结算与评级印章。",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2100"
+  ]
+}
