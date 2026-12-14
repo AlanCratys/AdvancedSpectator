@@ -1,3 +1,8 @@
+# 1.0.1
+
+- Added Thunderstore `AI Generated` and `Tweaks & Quality Of Life` category tags alongside AI-assisted development disclosure.
+- Added explicit Inspiration & Credits section acknowledging `Advanced Features` (unluckyjori) and `Enhanced Spectator` (Auuueser) in `README.md` and `NOTICE.md`.
+
 # 1.0.0
 
 Initial release for Lethal Company V81:

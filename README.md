@@ -1,7 +1,7 @@
 <h1 align="center">Advanced Spectator</h1>
 
 <p align="center">
-  <img alt="Version 1.0.0" src="https://img.shields.io/badge/Version-1.0.0-E35B18?style=flat-square&labelColor=24282C">
+  <img alt="Version 1.0.1" src="https://img.shields.io/badge/Version-1.0.1-E35B18?style=flat-square&labelColor=24282C">
   <img alt="Lethal Company V81" src="https://img.shields.io/badge/Lethal%20Company-V81-E35B18?style=flat-square&labelColor=24282C">
   <img alt="BepInEx 5" src="https://img.shields.io/badge/BepInEx-5-526D82?style=flat-square&labelColor=24282C">
   <img alt="Client-Side" src="https://img.shields.io/badge/Client--Side-Yes-2F8F6B?style=flat-square&labelColor=24282C">
@@ -69,6 +69,12 @@
   - **MoreCompany**：第一人称与近距避障时自动隐藏遮挡视线的第三方装饰。
   - **Enhanced Spectator**：观战群聊协议直接互通，混装大厅也能一起聊。
 
+### 灵感来源与致谢
+
+- **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)**（MIT，作者 `unluckyjori`）：启发了本模组观战卡片的视觉风格、发言状态高亮与返航结算报告的整体呈现思路。
+- **[Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator)**（GPL-3.0，作者 `Auuueser`）：启发了观战运镜、监控视角与观战群聊的交互体验；本模组独立实现了与其兼容的观战聊天通信协议，方便混装房间互通消息。
+- 本模组为独立的单镜头轻量化重写实现，不分发任何上游源码、二进制程序集、Shader 或 AssetBundle，亦不代表上游作者的背书或隶属关系。
+
 完整许可、致谢与源码编译说明见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md) 和 [BUILD.md](BUILD.md)。
 
 > **AI 辅助开发声明**：本模组的代码、文档与测试均在 AI 辅助下独立完成，并已勾选 Thunderstore `AI Generated` 标签以供区分。
@@ -123,6 +129,12 @@ Every shortcut can be rebound under `[Keys]` in `BepInEx/config/ALAN_TEAM.Advanc
 - Client-side for all cameras, HUD, and reports; spectator chat works whenever the host runs `AdvancedSpectator` or `Enhanced Spectator`.
 - To avoid camera/HUD overlap, do not run alongside `Advanced Features` or `Enhanced Spectator`.
 - **Works nicely with**: `LethalChinese` (auto-enables Chinese UI), `MoreCompany` (hides blocking cosmetics in POV), and `Enhanced Spectator` (cross-compatible spectator chat).
+
+### Inspiration & Credits
+
+- **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)** (MIT License, by `unluckyjori`): Inspired the spectator HUD card aesthetics, speaking indicators, and animated end-of-day mission report presentation.
+- **[Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator)** (GPL-3.0, by `Auuueser`): Inspired the camera tracking, monitoring, and spectator chat experience; this mod independently implements wire-compatible spectator chat messaging so mixed lobbies can chat together.
+- This project is an independent single-camera implementation. No upstream source files, binaries, shaders, or AssetBundles are distributed, and no affiliation or endorsement is implied.
 
 See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for license, attribution, and source build details.
 

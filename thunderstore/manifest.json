@@ -1,6 +1,6 @@
 {
   "name": "AdvancedSpectator",
-  "version_number": "1.0.0",
+  "version_number": "1.0.1",
   "website_url": "https://github.com/AlanCratys/AdvancedSpectator",
   "description": "Smooth single-camera spectating indoors & outdoors: auto-tracking, aerial monitor, 1st-person POV, 12 film views, smooth transitions, spectator chat (Enhanced Spectator compatible), styled vote HUD & crew report. 流畅单镜头观战、丝滑切镜、观战群聊与动态结算。",
   "dependencies": [

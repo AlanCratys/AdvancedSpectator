@@ -4,7 +4,7 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "ALAN_TEAM"
 name = "AdvancedSpectator"
-versionNumber = "1.0.0"
+versionNumber = "1.0.1"
 description = "Smooth single-camera spectating indoors & outdoors: auto-tracking, aerial monitor, 1st-person POV, 12 film views, smooth transitions, spectator chat (Enhanced Spectator compatible), styled vote HUD & crew report. 流畅单镜头观战、丝滑切镜、观战群聊与动态结算。"
 websiteUrl = "https://github.com/AlanCratys/AdvancedSpectator"
 containsNsfwContent = false
