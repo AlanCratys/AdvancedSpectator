@@ -1,3 +1,10 @@
-# 2.0.0
+# 1.0.0
 
-First independent ALAN_TEAM.AdvancedSpectator build. Adds single-camera tracking, first-person and cinematic controls, speaker cards and an animated crew report. Disable previous builds before installing. Settings start fresh.
+Initial release for Lethal Company V81:
+
+- **Indoor & Outdoor Single-Camera Spectating**: Smooth path tracking, indoor room monitoring, outdoor aerial surveillance, ship/vehicle framing, and automatic obstacle/terrain avoidance without split-screen overhead.
+- **Silky Transitions & First-Person POV**: Smooth arc transitions across `F1`–`F4` and `Z`/`X`, seamless 1st↔3rd person switching without helmet clipping, automatic hiding of blocking cosmetics (including MoreCompany), 12 cinematic styles, and mouse wheel zoom.
+- **Unified Spectator HUD & Styled Vote Card**: Target plate, living crew roster (up to 32 players), dead audience bar with real-time speaking highlights, and a redesigned top-right Vote-to-Leave card with smooth progress bar.
+- **Spectator Chat**: Private dead-player chat channel cross-compatible with `Enhanced Spectator`.
+- **Native-FPS Animated Crew Report**: Full-framerate live backdrop with survival status, notes, salvage, penalties, XP bar, and timed grade stamp.
+- **Customizable Left-Hand Controls**: Default `F1`–`F4`, `Z`/`X`, `Tab`, and mouse wheel zoom, all rebindable in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`.

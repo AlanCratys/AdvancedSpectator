@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 
 namespace AlanTeam.Watch;
 
-[BepInPlugin(Id,"Advanced Spectator","2.0.0")]
+[BepInPlugin(Id,"Advanced Spectator","1.0.0")]
 [BepInDependency("com.example.Advancedfeatures",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Auuueser.EnhancedSpectator",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("ALAN_TEAM.LethalChinese",BepInDependency.DependencyFlags.SoftDependency)]
@@ -22,10 +22,12 @@ public sealed class Plugin : BaseUnityPlugin
     static Plugin current;
     readonly Rig rig=new();
     readonly Harmony patcher=new(Id);
-    ConfigEntry<bool> hudOn, reportOn, china, pictures, cameras;
+    SpectatorChat chat;
+    ConfigEntry<bool> hudOn, reportOn, china, pictures, cameras, chatOn, chatPopup;
+    ConfigEntry<Key> keyTrack, keyPov, keyFilm, keyNative, keyPrev, keyNext, keyCards;
     HUDManager host;
     Panel ui;
-    bool watching, roster=true, failed;
+    bool watching, hudVisible, roster=true, failed;
     float next;
     PlayerControllerB last;
 
@@ -34,21 +36,34 @@ public sealed class Plugin : BaseUnityPlugin
         var plugins=Chainloader.PluginInfos;
         if(plugins.ContainsKey("com.example.Advancedfeatures") || plugins.ContainsKey("Auuueser.EnhancedSpectator"))
         {
-            Logger.LogWarning("Disable legacy spectator plugins before starting Advanced Spectator 2.");
+            Logger.LogWarning("Disable Advanced Features or Enhanced Spectator before running Advanced Spectator.");
             return;
         }
         hudOn=Config.Bind("View","Cards",true,"Show target, crew and speaker indicators.");
         reportOn=Config.Bind("View","Report",true,"Show animated round results.");
-        cameras=Config.Bind("View","Cameras",true,"Enable F1, F4, F5 and F7.");
+        cameras=Config.Bind("View","Cameras",true,"Enable custom spectator camera modes (default F1-F4).");
         china=Config.Bind("View","Chinese",plugins.ContainsKey("ALAN_TEAM.LethalChinese"),"Use Chinese labels with a compatible font.");
         pictures=Config.Bind("View","SteamAvatars",true,"Fetch small profile pictures.");
+        chatOn=Config.Bind("Chat","Enable",true,"Enable spectator chat group (protocol-compatible with Enhanced-Spectator v5).");
+        chatPopup=Config.Bind("Chat","Popup",true,"Pop up the spectator chat panel briefly when a new message arrives.");
+        keyTrack=Config.Bind("Keys","TrackCamera",Key.F1,"Indoor tracking / fixed monitor camera mode (Unity InputSystem Key name, None to disable).");
+        keyPov=Config.Bind("Keys","FirstPersonCamera",Key.F2,"First-person POV camera mode (None to disable).");
+        keyFilm=Config.Bind("Keys","CinematicCamera",Key.F3,"Cinematic camera mode with 12 styles (None to disable).");
+        keyNative=Config.Bind("Keys","VanillaCamera",Key.F4,"Restore vanilla spectator camera (None to disable).");
+        keyPrev=Config.Bind("Keys","PreviousStyle",Key.Z,"Cycle to previous tracking / cinematic style (None to disable).");
+        keyNext=Config.Bind("Keys","NextStyle",Key.X,"Cycle to next tracking / cinematic style (None to disable).");
+        keyCards=Config.Bind("Keys","ToggleCrewCards",Key.Tab,"Toggle living crew cards panel (None to disable).");
         try
         {
             patcher.PatchAll(typeof(Events));
+            patcher.PatchAll(typeof(SpectatorChat.SubmitPatch));
+            patcher.PatchAll(typeof(SpectatorChat.OpenPatch));
+            patcher.PatchAll(typeof(SpectatorChat.HearPatch));
+            chat=new SpectatorChat();
             current=this;
             RenderPipelineManager.beginCameraRendering+=rig.BeforeCamera;
             RenderPipelineManager.endCameraRendering+=rig.AfterCamera;
-            Logger.LogInfo("Advanced Spectator 2 single camera ready.");
+            Logger.LogInfo("Advanced Spectator 1.0.0 ready.");
         }
         catch(Exception e){patcher.UnpatchSelf();Logger.LogError(e);}
     }
@@ -101,37 +116,74 @@ public sealed class Plugin : BaseUnityPlugin
             var h=HUDManager.Instance;
             var round=StartOfRound.Instance;
             var me=round ? round.localPlayerController : null;
-            if(!h || !me){if(ui!=null || watching)Release();return;}
-            if(failed && ReferenceEquals(h,host))return;
-            bool observe=me.isPlayerDead && me.isInGameOverAnimation<=0 && !round.overrideSpectateCamera &&
+            if(!h || !me){chat?.Tick(null,null,null,false,china.Value,chatOn.Value,chatPopup.Value);if(ui!=null || watching || hudVisible)Release();return;}
+            if(failed && ReferenceEquals(h,host)){chat?.Tick(h,round,me,false,china.Value,chatOn.Value,chatPopup.Value);return;}
+
+            // Keep Advanced-Features death spectate UI active whenever dead (including all-dead / solo autopilot takeoff),
+            // while restricting custom camera posing strictly to active spectateCamera.
+            bool deadHud=me.isPlayerDead && me.isInGameOverAnimation<=0;
+            bool canPoseCamera=deadHud && !round.overrideSpectateCamera &&
                 round.spectateCamera && round.activeCamera==round.spectateCamera;
-            if(!observe && ui==null)return;
+            bool menuOpen=me.quickMenuManager && me.quickMenuManager.isMenuOpen;
+            bool busy=me.isTypingChat || menuOpen;
+            bool reporting=ui?.Reporting==true;
+
+            // Always tick spectator chat while in-game (alive or dead) so the host/client social channel stays synced
+            // and both AdvancedSpectator and Enhanced-Spectator peers can exchange spectator chat messages.
+            chat?.Tick(h,round,me,deadHud && !menuOpen && !reporting,china.Value,chatOn.Value,chatPopup.Value);
+
+            if(!deadHud && ui==null)return;
             Attach(h);
-            bool busy=me.isTypingChat || (me.quickMenuManager && me.quickMenuManager.isMenuOpen);
             if(!reportOn.Value)ui?.Close();
-            if(!observe || ui?.Reporting==true)
+
+            if(!deadHud || ui?.Reporting==true)
             {
-                if(watching){rig.Leave();watching=false;ui?.Hide();last=null;next=0;}
+                if(watching){rig.Leave();watching=false;}
+                if(hudVisible){ui?.Hide();hudVisible=false;last=null;next=0;}
                 ui?.Animate(busy);
                 return;
             }
-            watching=true;
+
+            var bind=new KeyMap(keyTrack.Value,keyPov.Value,keyFilm.Value,keyNative.Value,keyPrev.Value,keyNext.Value,keyCards.Value);
             var keys=Keyboard.current;
             if(!busy && keys!=null && Application.isFocused)
             {
-                if(cameras.Value)rig.Input(keys);
-                if(keys.oKey.wasPressedThisFrame){roster=!roster;next=0;}
+                if(canPoseCamera && cameras.Value && rig.Input(keys,Mouse.current,bind))next=0;
+                if(Rig.Pressed(keys,bind.ToggleCards)){roster=!roster;next=0;}
             }
-            var player=me.spectatedPlayerScript;
-            if(cameras.Value)rig.Pose(round,player);else rig.Leave();
+
+            var player=canPoseCamera ? me.spectatedPlayerScript : null;
+            if(canPoseCamera && cameras.Value && player!=null)
+            {
+                watching=true;
+                rig.Pose(round,player);
+            }
+            else if(watching)
+            {
+                rig.Leave();
+                watching=false;
+            }
+
             if(ui==null)return;
-            if(!hudOn.Value || busy){ui.Hide();next=0;return;}
+            ui.SuppressVanillaReport();
+            if(!hudOn.Value || menuOpen)
+            {
+                if(hudVisible){ui.Hide();hudVisible=false;next=0;}
+                return;
+            }
+
+            hudVisible=true;
             if(Time.unscaledTime>=next || player!=last)
             {
-                ui.Draw(round,player,roster,cameras.Value?rig.Caption(china.Value):"");
-                next=Time.unscaledTime+.10f;
+                string toggleHint=bind.ToggleCards!=Key.None ? Shots.FormatKeyName(bind.ToggleCards.ToString()) : "";
+                string caption=canPoseCamera && cameras.Value
+                    ? rig.Caption(china.Value,bind)
+                    : (toggleHint.Length>0 ? (china.Value?$"{toggleHint} 卡片":$"{toggleHint} Cards") : "");
+                ui.Draw(round,me,player,roster,caption,toggleHint);
+                next=Time.unscaledTime+.08f;
                 last=player;
             }
+            ui.TickVoice(round,me,player,Time.unscaledDeltaTime);
         }
         catch(Exception e){Fail(e);}
     }
@@ -143,7 +195,7 @@ public sealed class Plugin : BaseUnityPlugin
     }
     void Release()
     {
-        rig.Leave();watching=false;last=null;next=0;
+        rig.Leave();watching=false;hudVisible=false;last=null;next=0;
         ui?.Dispose();ui=null;
     }
     void OnDestroy()
@@ -152,6 +204,7 @@ public sealed class Plugin : BaseUnityPlugin
         current=null;
         RenderPipelineManager.beginCameraRendering-=rig.BeforeCamera;
         RenderPipelineManager.endCameraRendering-=rig.AfterCamera;
+        chat?.Dispose();chat=null;
         patcher.UnpatchSelf();Release();
     }
 }

@@ -13,7 +13,7 @@ if stage.exists():
     if stage.is_symlink() or stage.resolve()!=stage: raise ValueError('Unsafe staging path')
     shutil.rmtree(stage)
 stage.mkdir(parents=True)
-paths=subprocess.check_output(['git','ls-files','-z'],cwd=root).decode().strip('\0').split('\0') if (root/'.git').exists() else [x.relative_to(root).as_posix() for x in root.rglob('*') if x.is_file() and not {'lib','artifacts','dist','bin','obj','.git'}.intersection(x.relative_to(root).parts)]
+paths=[x for x in subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'],cwd=root).decode().split('\0') if x] if (root/'.git').exists() else [x.relative_to(root).as_posix() for x in root.rglob('*') if x.is_file() and not {'lib','artifacts','dist','bin','obj','.git'}.intersection(x.relative_to(root).parts)]
 for name in paths:
     p=root/name
     if name.endswith(('.dll','.zip','.pdb','.ttf','.otf','.ttc','.log','chn-core.json','chn-regex.cfg')) or name.startswith(('assets/fonts/','assets/textures/')): raise ValueError(name)
