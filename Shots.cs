@@ -4,6 +4,47 @@ namespace AlanTeam.Watch;
 
 internal static class Shots
 {
+    // A wall or door may be thin along one axis. A pipe is thin along two.
+    internal static bool Slender(float x, float y, float z) =>
+        (x < .38f ? 1 : 0) + (y < .38f ? 1 : 0) + (z < .38f ? 1 : 0) >= 2;
+
+    internal const float ArrivalDuration = 1.55f;
+    internal static float ArrivalWeight(float elapsed)
+    {
+        float t = Unit(elapsed / ArrivalDuration);
+        return t < .5f ? 1f - SmootherStep(t) : SmootherStep(1f - t);
+    }
+
+    // StationTravel peaks at 1.25 times the average angular speed.
+    internal static float IndoorBlendSeconds(float minimum, float degrees, float travel = 0f) =>
+        Math.Max(minimum, 1.25f * Math.Max(degrees / 135f, travel / 10f));
+
+    // Limit the requested boom angle before the position servo. A trail that
+    // doubles back on itself can reverse direction in a single network update.
+    internal static float BoomTurn(float delta, float speed, float dt)
+    {
+        float limit = (112f + 58f * Unit((speed - 3f) / 4f)) * Math.Max(0f, dt);
+        return Math.Clamp(delta, -limit, limit);
+    }
+
+    internal static float FollowPanRate(float speed, float urgency)
+    {
+        float cruise = 15f - 4f * SmootherStep((speed - 3.5f) / 3.5f);
+        return cruise + (27f - cruise) * Unit(urgency);
+    }
+
+    // Integral of smoothstep ramps, with a constant-speed middle.
+    // Zero acceleration at both joins and a peak of 1.25 times mean speed.
+    internal static float StationTravel(float t)
+    {
+        t = Unit(t);
+        bool reverse = t > .5f;
+        float s = reverse ? 1-t : t;
+        const float ramp = .2f;
+        float u = s/ramp;
+        float x = (s < ramp ? ramp*u*u*u*(1-.5f*u) : s-.5f*ramp)/(1-ramp);
+        return reverse ? 1-x : x;
+    }
     internal static int Cycle(int value,int delta,int count) => ((value+delta)%count+count)%count;
     internal static int Columns(int n) => n<=6 ? 1 : n<=14 ? 2 : n<=21 ? 3 : 4;
     internal static float Unit(float t) => Math.Max(0,Math.Min(1,t));
@@ -41,6 +82,63 @@ internal static class Shots
         float delta=((targetPitch-currentPitch+540f)%360f+360f)%360f-180f;
         float clamped=Math.Clamp(delta,-Math.Abs(maxStepDeg),Math.Abs(maxStepDeg));
         return currentPitch+clamped;
+    }
+
+    internal static float TrailBlendWeight(float dist,float minDist=0.6f,float maxDist=1.5f)
+    {
+        if(maxDist<=minDist)return dist>=maxDist ? 1f : 0f;
+        return SmootherStep((dist-minDist)/(maxDist-minDist));
+    }
+
+    internal static float SpringDamp(float current,float target,ref float velocity,float dt,float response)
+    {
+        float safeDt=Math.Clamp(dt,0f,0.1f);
+        if(safeDt<=0f)return current;
+        float omega=2f/Math.Max(0.04f,response);
+        float offset=current-target;
+        float term=(velocity+omega*offset)*safeDt;
+        float decay=MathF.Exp(-omega*safeDt);
+        velocity=(velocity-omega*term)*decay;
+        return target+(offset+term)*decay;
+    }
+
+    internal static (float distScale,float heightOffset) PostureFramingScale(bool sprinting,bool crouching) =>
+        crouching ? (0.76f,-0.24f) : sprinting ? (1.18f,0.12f) : (1.0f,0f);
+
+    internal static float ResponseMultiplier(int tier) => tier switch {
+        <= 0 => 0.65f,
+        >= 2 => 1.45f,
+        _ => 1.0f
+    };
+
+    internal static (float yaw,float pitch,float roll) UprightLookAngles(
+        float curYaw,float curPitch,float curRoll,
+        float dx,float dy,float dz,
+        float dt,float response,float maxDegPerSec)
+    {
+        float safeDt=Math.Clamp(dt,0f,0.1f);
+        float lenSq=dx*dx+dy*dy+dz*dz;
+        if(safeDt<=0f || lenSq<1e-6f)return (curYaw,curPitch,curRoll);
+        float invLen=1f/MathF.Sqrt(lenSq);
+        float nx=dx*invLen,ny=dy*invLen,nz=dz*invLen;
+        float flat=MathF.Sqrt(nx*nx+nz*nz);
+        float targetYaw=flat>1e-4f ? MathF.Atan2(nx,nz)*(180f/MathF.PI) : curYaw;
+        float targetPitch=Math.Clamp(-MathF.Atan2(ny,flat)*(180f/MathF.PI),-84f,84f);
+
+        float dYaw=((targetYaw-curYaw+540f)%360f+360f)%360f-180f;
+        float dPitch=targetPitch-curPitch;
+        float dRoll=-curRoll;
+        float alpha=1f-MathF.Exp(-safeDt/Math.Max(0.03f,response));
+        float stepYaw=dYaw*alpha,stepPitch=dPitch*alpha,stepRoll=dRoll*MathF.Min(1f,alpha*1.5f);
+
+        float maxStep=Math.Max(15f,maxDegPerSec)*safeDt;
+        float mag=MathF.Sqrt(stepYaw*stepYaw+stepPitch*stepPitch+stepRoll*stepRoll);
+        if(mag>maxStep)
+        {
+            float s=maxStep/mag;
+            stepYaw*=s;stepPitch*=s;stepRoll*=s;
+        }
+        return (curYaw+stepYaw,Math.Clamp(curPitch+stepPitch,-84f,84f),curRoll+stepRoll);
     }
 
     internal static string FormatKeyName(string name)

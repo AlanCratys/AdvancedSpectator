@@ -58,9 +58,9 @@ internal sealed class Panel : IDisposable
     readonly TextMeshProUGUI voteBadgeText, voteTitle, voteSub;
     float voteFill;
 
-    CanvasGroup native, nativeVoteText, nativeVoteCount, nativeVoteMeter;
-    float alpha, voteTextAlpha, voteCountAlpha, voteMeterAlpha;
-    bool added, hidden, voteTextAdded, voteTextHidden, voteCountAdded, voteCountHidden, voteMeterAdded, voteMeterHidden;
+    CanvasGroup native, nativeSpecText, nativeVoteText, nativeVoteCount, nativeVoteMeter;
+    float alpha, specTextAlpha, voteTextAlpha, voteCountAlpha, voteMeterAlpha;
+    bool added, hidden, specTextAdded, specTextHidden, voteTextAdded, voteTextHidden, voteCountAdded, voteCountHidden, voteMeterAdded, voteMeterHidden;
 
     internal Panel(HUDManager h,bool chinese,bool pictures)
     {
@@ -74,22 +74,24 @@ internal sealed class Panel : IDisposable
         watch.gameObject.SetActive(false);
 
         // 1. Top-left target plate
-        targetPlate=BlockTopLeft(watch,"TargetPlate",28,32,430,96,plateBg);
+        targetPlate=BlockTopLeft(watch,"TargetPlate",28,32,496,106,plateBg);
         Outline(targetPlate.rectTransform,outlineAmber,1f);
-        targetPhotoBg=BlockTopLeft(targetPlate.transform,"AvatarBg",10,10,48,48,new Color(.14f,.16f,.20f,1f));
-        targetInitial=TextTopLeft(targetPhotoBg.transform,0,0,48,48,20,Color.white,true);
-        targetPhoto=TopLeft(targetPlate.transform,"Avatar",10,10,48,48).gameObject.AddComponent<RawImage>();
+        targetPhotoBg=BlockTopLeft(targetPlate.transform,"AvatarBg",12,12,52,52,new Color(.14f,.16f,.20f,1f));
+        targetInitial=TextTopLeft(targetPhotoBg.transform,0,0,52,52,22,Color.white,true);
+        targetPhoto=TopLeft(targetPlate.transform,"Avatar",12,12,52,52).gameObject.AddComponent<RawImage>();
         targetPhoto.raycastTarget=false;targetPhoto.uvRect=new Rect(0,1,1,-1);targetPhoto.enabled=false;
-        targetName=TextTopLeft(targetPlate.transform,68,8,350,30,21,Color.white);
-        targetDetail=TextTopLeft(targetPlate.transform,68,36,350,24,15,softAmber);
-        targetMode=TextTopLeft(targetPlate.transform,12,64,406,24,15,softText);
+        targetName=TextTopLeft(targetPlate.transform,74,10,408,32,24,Color.white);
+        targetName.fontStyle=FontStyles.Bold;
+        targetDetail=TextTopLeft(targetPlate.transform,74,40,408,24,17,softAmber);
+        targetMode=TextTopLeft(targetPlate.transform,12,72,472,26,16,softText);
+        targetMode.enableAutoSizing=true;targetMode.fontSizeMin=13;targetMode.fontSizeMax=16;
 
         // 2. Bottom-center dead player chip bar
         deadBar=(RectTransform)new GameObject("DeadAudienceBar",typeof(RectTransform)).transform;
         deadBar.SetParent(watch,false);
         deadBar.anchorMin=new Vector2(0,0);deadBar.anchorMax=new Vector2(1,0);deadBar.pivot=new Vector2(.5f,0);
-        deadBar.anchoredPosition=new Vector2(0,10);
-        deadBar.sizeDelta=new Vector2(0,38);
+        deadBar.anchoredPosition=new Vector2(0,12);
+        deadBar.sizeDelta=new Vector2(0,42);
 
         // 3. Bottom-right living crew roster
         rosterBox=new GameObject("LivingRoster",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
@@ -97,10 +99,11 @@ internal sealed class Panel : IDisposable
         rosterBox.raycastTarget=false;rosterBox.color=rosterBg;
         var rr=rosterBox.rectTransform;
         rr.anchorMin=rr.anchorMax=rr.pivot=new Vector2(1,0);
-        rr.anchoredPosition=new Vector2(-18,64);
-        rr.sizeDelta=new Vector2(214,44);
+        rr.anchoredPosition=new Vector2(-20,66);
+        rr.sizeDelta=new Vector2(232,48);
         Outline(rr,new Color(.96f,.55f,.20f,.55f),1f);
-        rosterHeading=TextTopLeft(rosterBox.transform,10,4,220,28,15,amber);
+        rosterHeading=TextTopLeft(rosterBox.transform,10,5,240,28,17,amber);
+        rosterHeading.fontStyle=FontStyles.Bold;
         rosterBox.gameObject.SetActive(false);
 
         // 4. Top-right vote-to-leave card (mirrors top-left targetPlate)
@@ -110,16 +113,18 @@ internal sealed class Panel : IDisposable
         var vr=votePlate.rectTransform;
         vr.anchorMin=vr.anchorMax=vr.pivot=new Vector2(1,1);
         vr.anchoredPosition=new Vector2(-28,-32);
-        vr.sizeDelta=new Vector2(328,66);
+        vr.sizeDelta=new Vector2(368,74);
         Outline(vr,outlineAmber,1f);
-        voteAccent=BlockTopLeft(votePlate.transform,"Accent",0,0,3,66,amber);
-        voteBadge=BlockTopLeft(votePlate.transform,"KeyBadge",12,12,56,26,new Color(.11f,.13f,.16f,.92f));
+        voteAccent=BlockTopLeft(votePlate.transform,"Accent",0,0,4,74,amber);
+        voteBadge=BlockTopLeft(votePlate.transform,"KeyBadge",12,14,64,28,new Color(.11f,.13f,.16f,.92f));
         Outline(voteBadge.rectTransform,new Color(.96f,.55f,.20f,.55f),1f);
-        voteBadgeText=TextTopLeft(voteBadge.transform,0,0,56,26,13,amber,true);
-        voteTitle=TextTopLeft(votePlate.transform,78,8,240,26,16,Color.white);
-        voteSub=TextTopLeft(votePlate.transform,78,34,240,22,13,softAmber);
-        voteBarTrack=BlockTopLeft(votePlate.transform,"ProgressTrack",3,61,325,4,new Color(1f,1f,1f,.08f));
-        voteBarFill=BlockTopLeft(voteBarTrack.transform,"ProgressFill",0,0,325,4,amber);
+        voteBadgeText=TextTopLeft(voteBadge.transform,0,0,64,28,15,amber,true);
+        voteBadgeText.fontStyle=FontStyles.Bold;
+        voteTitle=TextTopLeft(votePlate.transform,86,10,270,28,18,Color.white);
+        voteTitle.fontStyle=FontStyles.Bold;
+        voteSub=TextTopLeft(votePlate.transform,86,38,270,24,15,softAmber);
+        voteBarTrack=BlockTopLeft(votePlate.transform,"ProgressTrack",4,68,364,5,new Color(1f,1f,1f,.08f));
+        voteBarFill=BlockTopLeft(voteBarTrack.transform,"ProgressFill",0,0,364,5,amber);
         var vf=voteBarFill.rectTransform;
         vf.anchorMin=vf.anchorMax=vf.pivot=new Vector2(0f,.5f);
         vf.anchoredPosition=Vector2.zero;
@@ -252,21 +257,21 @@ internal sealed class Panel : IDisposable
 
     DeadChip CreateDeadChip()
     {
-        var bg=BlockTopLeft(deadBar,"DeadChip",0,0,120,30,chipBg);
+        var bg=BlockTopLeft(deadBar,"DeadChip",0,0,128,34,chipBg);
         Outline(bg.rectTransform,chipEdge,1f);
-        var abg=BlockTopLeft(bg.transform,"AvatarBg",4,4,22,22,Color.gray);
-        var ini=TextTopLeft(abg.transform,0,0,22,22,12,Color.white,true);
-        var av=TopLeft(bg.transform,"Avatar",4,4,22,22).gameObject.AddComponent<RawImage>();
+        var abg=BlockTopLeft(bg.transform,"AvatarBg",5,5,24,24,Color.gray);
+        var ini=TextTopLeft(abg.transform,0,0,24,24,14,Color.white,true);
+        var av=TopLeft(bg.transform,"Avatar",5,5,24,24).gameObject.AddComponent<RawImage>();
         av.raycastTarget=false;av.uvRect=new Rect(0,1,1,-1);av.enabled=false;
-        var nm=TextTopLeft(bg.transform,30,0,140,30,13,softText);
+        var nm=TextTopLeft(bg.transform,34,0,150,34,15,softText);
         return new DeadChip{root=bg.rectTransform,bg=bg,avatarBg=abg,avatar=av,initial=ini,name=nm};
     }
 
     RosterRow CreateRosterRow()
     {
-        var bg=BlockTopLeft(rosterBox.transform,"CrewRow",8,32,188,30,new Color(1,1,1,.045f));
-        var mk=BlockTopLeft(bg.transform,"Current",0,0,3,30,amber);
-        var nm=TextTopLeft(bg.transform,10,0,170,30,16,softText);
+        var bg=BlockTopLeft(rosterBox.transform,"CrewRow",8,36,204,32,new Color(1,1,1,.045f));
+        var mk=BlockTopLeft(bg.transform,"Current",0,0,3,32,amber);
+        var nm=TextTopLeft(bg.transform,12,0,184,32,18,softText);
         return new RosterRow{bg=bg,marker=mk,name=nm};
     }
 
@@ -282,6 +287,7 @@ internal sealed class Panel : IDisposable
             }
             if(native && native.alpha!=0f)native.alpha=0f;
         }
+        SuppressCanvas(hud.spectatingPlayerText,ref nativeSpecText,ref specTextAlpha,ref specTextAdded,ref specTextHidden);
         SuppressCanvas(hud.holdButtonToEndGameEarlyText,ref nativeVoteText,ref voteTextAlpha,ref voteTextAdded,ref voteTextHidden);
         SuppressCanvas(hud.holdButtonToEndGameEarlyVotesText,ref nativeVoteCount,ref voteCountAlpha,ref voteCountAdded,ref voteCountHidden);
         SuppressCanvas(hud.holdButtonToEndGameEarlyMeter,ref nativeVoteMeter,ref voteMeterAlpha,ref voteMeterAdded,ref voteMeterHidden);
@@ -390,7 +396,7 @@ internal sealed class Panel : IDisposable
         if(deadCount>0)
         {
             float barWidth=((RectTransform)canvas.transform).rect.width;
-            const float pad=4f, avatar=22f, gap=6f, chipH=30f;
+            const float pad=5f, avatar=24f, gap=6f, chipH=34f;
             float full=0f, compact=0f;
             for(int i=0;i<deadCount;i++){full+=pad*3+avatar+deadChips[i].nameWidth+gap;compact+=chipH+gap;}
             bool showNames=(full-gap)<=barWidth-32f;
@@ -401,8 +407,8 @@ internal sealed class Panel : IDisposable
                 float w=showNames ? pad*3+avatar+chip.nameWidth : chipH;
                 PlaceTopLeft(chip.root,x,4,w,chipH);
                 float aLeft=showNames ? pad : Mathf.Round((chipH-avatar)*.5f);
-                PlaceTopLeft(chip.avatar.rectTransform,aLeft,4,avatar,avatar);
-                PlaceTopLeft(chip.avatarBg.rectTransform,aLeft,4,avatar,avatar);
+                PlaceTopLeft(chip.avatar.rectTransform,aLeft,5,avatar,avatar);
+                PlaceTopLeft(chip.avatarBg.rectTransform,aLeft,5,avatar,avatar);
                 chip.name.gameObject.SetActive(showNames);
                 PlaceTopLeft(chip.name.rectTransform,pad*2+avatar,0,chip.nameWidth,chipH);
                 x+=w+gap;
@@ -416,7 +422,7 @@ internal sealed class Panel : IDisposable
             string uname=string.IsNullOrEmpty(target.playerUsername)?"?":target.playerUsername;
             if(targetName.text!=uname){targetName.text=uname;targetInitial.text=InitialOf(uname);}
             targetPhotoBg.color=Color.HSVToRGB((target.playerClientId * .137f) % 1f,.45f,.55f);
-            targetDetail.text=cn?$"正在观战   ·   存活 {living} 人":$"SPECTATING   ·   {living} ALIVE";
+            targetDetail.text=cn?$"正在观战  |  存活 {living} 人":$"SPECTATING  |  {living} ALIVE";
             targetMode.text=mode;
             var face=Face(target.playerSteamId);
             targetPhoto.texture=face;targetPhoto.enabled=face!=null;
@@ -431,10 +437,10 @@ internal sealed class Panel : IDisposable
             int count=Mathf.Min(32,living);
             int cols=count<=8?1:count<=16?2:count<=24?3:4;
             int perCol=(count+cols-1)/cols;
-            rosterBox.rectTransform.sizeDelta=new Vector2(16+cols*194,40+perCol*33);
+            rosterBox.rectTransform.sizeDelta=new Vector2(16+cols*212,46+perCol*35);
             string keyStr=string.IsNullOrEmpty(toggleHint)?"":$"  [{toggleHint}] "+(cn?"收起":"HIDE");
-            rosterHeading.text=(cn?$"存活船员 · {living}":$"ALIVE · {living}")+keyStr;
-            rosterHeading.rectTransform.sizeDelta=new Vector2(Mathf.Max(180,cols*194),28);
+            rosterHeading.text=(cn?$"存活船员 ({living})":$"ALIVE ({living})")+keyStr;
+            rosterHeading.rectTransform.sizeDelta=new Vector2(Mathf.Max(200,cols*212),28);
 
             int idx=0;
             foreach(var p in r.allPlayerScripts)
@@ -444,7 +450,7 @@ internal sealed class Panel : IDisposable
                 if(idx==rosterRows.Count)rosterRows.Add(CreateRosterRow());
                 var row=rosterRows[idx];
                 row.bg.gameObject.SetActive(true);
-                PlaceTopLeft(row.bg.rectTransform,8+(idx/perCol)*194,32+(idx%perCol)*33,188,30);
+                PlaceTopLeft(row.bg.rectTransform,8+(idx/perCol)*212,36+(idx%perCol)*35,204,32);
                 bool current=p==target;
                 row.marker.gameObject.SetActive(current);
                 row.bg.color=current?new Color(.96f,.55f,.20f,.18f):new Color(1,1,1,.045f);
@@ -498,6 +504,7 @@ internal sealed class Panel : IDisposable
         if(watch)watch.gameObject.SetActive(false);
         if(hidden && native){native.alpha=alpha;if(added)Object.Destroy(native);}
         hidden=added=false;native=null;
+        RestoreCanvas(ref nativeSpecText,specTextAlpha,ref specTextAdded,ref specTextHidden);
         RestoreCanvas(ref nativeVoteText,voteTextAlpha,ref voteTextAdded,ref voteTextHidden);
         RestoreCanvas(ref nativeVoteCount,voteCountAlpha,ref voteCountAdded,ref voteCountHidden);
         RestoreCanvas(ref nativeVoteMeter,voteMeterAlpha,ref voteMeterAdded,ref voteMeterHidden);

@@ -29,7 +29,7 @@ internal readonly struct KeyMap
 internal sealed class Rig
 {
     private enum Perspective { Native, Route, Eyes, Rail }
-    private enum Area { Inside, Ship, Vehicle, Outside }
+    private enum Area { Inside, Ship, Vehicle, Outside, Elevator }
 
     private const float ProbeRadius = 0.27f;
     private const float ClearanceRadius = 0.24f;
@@ -41,14 +41,33 @@ internal sealed class Rig
 
     private Perspective mode;
     private Area area = Area.Outside;
-    private readonly string[] zh = { "环绕", "右侧平移", "左侧平移", "越肩", "迎面", "升降", "俯瞰", "低机位", "推拉", "弧线", "长距跟拍", "居中" };
-    private readonly string[] en = { "Orbit", "Truck R", "Truck L", "Shoulder", "Lead", "Crane", "Aerial", "Low", "Dolly", "Arc", "Long", "Center" };
+    private readonly string[] zh = { "环绕", "右侧平移", "左侧平移", "越肩", "迎面", "升降", "俯瞰", "低机位", "推拉", "弧线", "闪灵跟拍", "居中" };
+    private readonly string[] en = { "Orbit", "Truck R", "Truck L", "Shoulder", "Lead", "Crane", "Aerial", "Low", "Dolly", "Arc", "Shining", "Center" };
 
     private int style;
     private bool fixedPoint, placed, hasStation, hideCloseSubject, hasFpPitch, hasLastPose, returningNative, hideBodyNow, showArmsNow;
-    private float zoom = 1f;
+    private bool autoTrackIndoors = true, darknessLift = true, manualChosenThisLife, hasSmoothFocusY, hasPolarShining, hasSavedFov, wantFillLight;
+    private bool indoorCutaway, foregroundBlur, localReveal;
+    private float blockedSince = -1f, holdStationUntil, clipDepth, blurWeight, armVelocity;
+    private readonly IndoorDirector director = new IndoorDirector();
+    private bool indoorActive;
+    private Vector3 anchorVelocity, anchorPosition;
+    private ForegroundVeil veil;
+    private float darknessStrength = 1f, firstPersonFov = 0f, responseScale = 1f;
+    private float zoom = 1f, savedFov = 66f, cabinFov, cabinFovVel;
+    private float postureDistScale = 1f, postureDistVel, postureHeightOffset, postureHeightVel, headroomOffset, headroomVel;
+    private float smoothFocusY, smoothFocusYVel;
+    private float polarYaw, polarYawVel, polarRadius = 2.8f, polarRadiusVel, polarHeight = 1.45f, polarHeightVel;
     private PlayerControllerB subject;
-    private Camera borrowed;
+    private Camera borrowed, activeSpectateCam;
+    private Light fillLight;
+    private float arrivalTime = 2f;
+    private Vector3 arrivalOffset;
+    private float arrivalTurn, blendTurn;
+    private UnityEngine.Rendering.HighDefinition.HDAdditionalLightData fillData;
+    private Light mutedVision;
+    private MineshaftElevatorController cachedElevator;
+    private float nextElevatorProbe;
 
     private Vector3 original, filtered, station, armDir, trailForward, smoothVel, lastSubjectPos, lastWorldPos, lastFocus, blendFromOffset;
     private Quaternion orientation, aim, lastWorldRot, blendFromRot;
@@ -79,11 +98,112 @@ internal sealed class Rig
         catch (ArgumentOutOfRangeException) { return false; }
     }
 
-    private static Area Classify(PlayerControllerB p) =>
+    public void Configure(bool autoTrack, bool liftDarkness, float liftStrength, int followTier, float fpFov, bool cutaway, bool blur, bool reveal)
+    {
+        indoorCutaway = cutaway;
+        foregroundBlur = blur;
+        localReveal = reveal;
+        autoTrackIndoors = autoTrack;
+        darknessLift = liftDarkness;
+        darknessStrength = Mathf.Clamp(liftStrength, 0f, 2.5f);
+        responseScale = Shots.ResponseMultiplier(followTier);
+        firstPersonFov = fpFov >= 40f ? Mathf.Clamp(fpFov, 40f, 110f) : 0f;
+    }
+
+    public void SyncLightTarget(StartOfRound round, PlayerControllerB p, bool canPose)
+    {
+        activeSpectateCam = canPose && round ? round.spectateCamera : null;
+        wantFillLight = canPose && activeSpectateCam && darknessLift && darknessStrength > 0.01f && p && p.isInsideFactory
+            && (mode == Perspective.Route || mode == Perspective.Rail);
+        if (wantFillLight)
+        {
+            EnsureFillLight();
+            if (fillLight)
+            {
+                // Keep the visible side lit, including reverse angles on the film rail.
+                Vector3 side = Vector3.ProjectOnPlane(lastWorldPos - lastFocus, Vector3.up);
+                if (!hasLastPose || side.sqrMagnitude < .01f) side = -p.transform.forward;
+                Vector3 bounce = p.transform.position + Vector3.up * 3.6f + side.normalized * 2.6f;
+                var lamp = fillLight.transform;
+                lamp.position = (lamp.position - bounce).sqrMagnitude > 36f ? bounce :
+                    Vector3.Lerp(lamp.position, bounce, 1f - Mathf.Exp(-5f * Time.unscaledDeltaTime));
+                fillData.SetIntensity(48f * darknessStrength,
+                    UnityEngine.Rendering.HighDefinition.LightUnit.Candela);
+                fillLight.range = Mathf.Max(12f, p.nightVision ? p.nightVision.range : 0f);
+            }
+        }
+        else if (fillLight && fillLight.enabled)
+        {
+            fillLight.enabled = false;
+        }
+    }
+
+    private void EnsureFillLight()
+    {
+        if (fillLight) return;
+        var go = new GameObject("ALAN SpectatorFill");
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        fillLight = go.AddComponent<Light>();
+        fillLight.type = LightType.Point;
+        fillData = go.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>();
+        fillData.shapeRadius = 1.6f;
+        fillData.affectSpecular = false;
+        fillLight.shadows = LightShadows.None;
+        fillLight.color = new Color(0.92f, 0.96f, 1f);
+        fillLight.range = 16f;
+        fillLight.intensity = .025f;
+        fillLight.enabled = false;
+    }
+
+    public void Dispose()
+    {
+        Leave();
+        if (veil) UnityEngine.Object.Destroy(veil.gameObject);
+        if (fillLight)
+        {
+            UnityEngine.Object.Destroy(fillLight.gameObject);
+            fillLight = null;
+        }
+    }
+
+    private bool IsInsideMineshaftElevator(PlayerControllerB p, Vector3 focus)
+    {
+        if (!p || !p.isInsideFactory) return false;
+        if (!cachedElevator && Time.unscaledTime >= nextElevatorProbe)
+        {
+            nextElevatorProbe = Time.unscaledTime + 2.0f;
+            cachedElevator = UnityEngine.Object.FindFirstObjectByType<MineshaftElevatorController>();
+        }
+        if (!cachedElevator) return false;
+        if (cachedElevator.elevatorBounds && cachedElevator.elevatorBounds.bounds.Contains(focus))
+            return true;
+        if (cachedElevator.elevatorInsidePoint)
+        {
+            Vector3 d = focus - cachedElevator.elevatorInsidePoint.position;
+            if (Mathf.Abs(d.y) < 2.2f && d.x * d.x + d.z * d.z < 2.8f)
+                return true;
+        }
+        return false;
+    }
+
+    private Area Classify(PlayerControllerB p, Vector3 focus) =>
         p.inVehicleAnimation ? Area.Vehicle :
+        IsInsideMineshaftElevator(p, focus) ? Area.Elevator :
         p.isInsideFactory ? Area.Inside :
         p.isInHangarShipRoom ? Area.Ship :
         Area.Outside;
+
+    private static Quaternion UprightAim(Quaternion current, Vector3 lookDelta, float dt, float response, float maxDegPerSec)
+    {
+        if (lookDelta.sqrMagnitude < 0.0004f) return current;
+        Vector3 fwd = current * Vector3.forward;
+        float curYaw = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
+        float curPitch = -Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f)) * Mathf.Rad2Deg;
+        Quaternion level = Quaternion.Euler(curPitch, curYaw, 0f);
+        float curRoll = Vector3.SignedAngle(level * Vector3.up, current * Vector3.up, fwd);
+        var (ny, np, nr) = Shots.UprightLookAngles(curYaw, curPitch, curRoll, lookDelta.x, lookDelta.y, lookDelta.z, dt, response, maxDegPerSec);
+        return Quaternion.Euler(np, ny, nr);
+    }
 
     public string Caption(bool cn, KeyMap map)
     {
@@ -101,11 +221,13 @@ internal sealed class Rig
             Perspective.Route => fixedPoint
                 ? area switch
                 {
+                    Area.Elevator => cn ? $"{track} 电梯轿厢  {styles}{zoomTag} · {native} 原版" : $"{track} Elevator  {styles}{zoomTag} / {native} Back",
                     Area.Outside or Area.Vehicle => cn ? $"{track} 室外航拍  {styles}{zoomTag} · {native} 原版" : $"{track} Aerial  {styles}{zoomTag} / {native} Back",
                     _ => cn ? $"{track} 定点监视  {styles}{zoomTag} · {native} 原版" : $"{track} Monitor  {styles}{zoomTag} / {native} Back"
                 }
                 : area switch
                 {
+                    Area.Elevator => cn ? $"{track} 电梯轿厢  {styles}{zoomTag} · {native} 原版" : $"{track} Elevator  {styles}{zoomTag} / {native} Back",
                     Area.Vehicle => cn ? $"{track} 载具追拍  {styles}{zoomTag} · {native} 原版" : $"{track} Chase  {styles}{zoomTag} / {native} Back",
                     Area.Outside => cn ? $"{track} 室外跟拍  {styles}{zoomTag} · {native} 原版" : $"{track} Outdoor Track  {styles}{zoomTag} / {native} Back",
                     _ => cn ? $"{track} 路径跟随  {styles}{zoomTag} · {native} 原版" : $"{track} Travelling  {styles}{zoomTag} / {native} Back"
@@ -121,19 +243,39 @@ internal sealed class Rig
     {
         if (!hasLastPose) return;
         blendFromOffset = lastWorldPos - lastFocus;
+        blendTurn = 0;
         blendFromRot = lastWorldRot;
         blendDur = Mathf.Max(0.05f, duration);
         blendT = 0f;
     }
 
+    private static Vector3 LevelArc(Vector3 from, Vector3 to, float progress, ref float turn)
+    {
+        float start = Mathf.Atan2(from.x, from.z) * Mathf.Rad2Deg;
+        float end = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+        turn += Mathf.DeltaAngle(start + turn, end);
+        float radius = Mathf.Lerp(new Vector2(from.x,from.z).magnitude,
+            new Vector2(to.x,to.z).magnitude, progress);
+        return Quaternion.Euler(0,start + turn * progress,0) *
+            new Vector3(0,Mathf.Lerp(from.y,to.y,progress),radius);
+    }
+
     private void Restart(bool keepBlend = false)
     {
+        arrivalTime = 2f;
         length = 0;
         placed = false;
         hasStation = false;
         hideCloseSubject = false;
         hasFpPitch = false;
+        hasPolarShining = false;
+        hasSmoothFocusY = false;
         time = probe = refresh = nextTileProbe = 0f;
+        blockedSince = -1f;
+        holdStationUntil = clipDepth = blurWeight = armVelocity = 0f;
+        director.Reset();
+        indoorActive = false;
+        anchorVelocity = Vector3.zero;
         smoothVel = Vector3.zero;
         trailForward = Vector3.zero;
         cachedTile = null;
@@ -150,6 +292,7 @@ internal sealed class Rig
     public void Leave()
     {
         Restore();
+        if (veil) veil.Hide();
         subject = null;
         mode = Perspective.Native;
         zoom = 1f;
@@ -157,6 +300,12 @@ internal sealed class Rig
         returningNative = false;
         hideBodyNow = false;
         showArmsNow = false;
+        manualChosenThisLife = false;
+        wantFillLight = false;
+        activeSpectateCam = null;
+        if (fillLight) fillLight.enabled = false;
+        cachedElevator = null;
+        nextElevatorProbe = 0f;
         cachedDungeon = null;
         cachedTile = null;
         cachedTileCount = 0;
@@ -175,6 +324,7 @@ internal sealed class Rig
 
         if (before != mode)
         {
+            manualChosenThisLife = true;
             if (mode == Perspective.Native)
             {
                 if (hasLastPose)
@@ -281,7 +431,62 @@ internal sealed class Rig
         return result;
     }
 
-    private static float ScoreVisibility(PlayerControllerB p, Vector3 camPos, int worldMask)
+    // Keep moving along the intended shot instead of switching shoulders at every door frame.
+    // Only the borrowed spectator lens clips foreground geometry. Restore() resets it after rendering.
+    private void PlaceRail(Vector3 focus, Vector3 desired, float dt, int worldMask)
+    {
+        // Smooth the anchor separately from orientation to absorb network position steps.
+        if (!indoorActive)
+        {
+            armVelocity = 0f;
+            anchorVelocity = Vector3.zero;
+            anchorPosition = focus;
+            indoorActive = true;
+        }
+        anchorPosition = Vector3.SmoothDamp(anchorPosition, focus, ref anchorVelocity,
+            0.13f / responseScale, 25f, dt);
+        Vector3 offset = desired - focus;
+        float distance = Mathf.Max(0.1f, offset.magnitude);
+        Vector3 direction = offset.sqrMagnitude > 0.001f ? offset.normalized : Vector3.back;
+        if (placed)
+        {
+            float maxTurn = Mathf.Min(1.95f, 6f / Mathf.Max(1f, armDist)) * dt * responseScale;
+            direction = Vector3.RotateTowards(armDir, direction, maxTurn, 0f).normalized;
+        }
+        // Test the next part of the subject's path before the camera gets trapped behind a corner.
+        Vector3 travel = Vector3.ClampMagnitude(smoothVel * 0.32f, 1.35f);
+        if (travel.sqrMagnitude > 0.04f
+            && !Physics.Linecast(focus, focus + travel, worldMask, QueryTriggerInteraction.Ignore)
+            && Physics.SphereCast(focus + travel, ProbeRadius, direction, out var ahead, distance,
+                worldMask, QueryTriggerInteraction.Ignore))
+            distance = Mathf.Min(distance, Mathf.Max(1.55f, ahead.distance + 0.68f));
+
+        if (Physics.SphereCast(focus, ProbeRadius, direction, out var hit, Mathf.Max(distance, armDist),
+            worldMask, QueryTriggerInteraction.Ignore))
+            distance = Mathf.Min(distance, Mathf.Max(1.25f, hit.distance + 0.55f));
+        armDir = direction;
+        if (!placed) armDist = distance;
+        float settle = distance < armDist ? 0.23f : 0.55f;
+        armDist = Mathf.SmoothDamp(armDist, distance, ref armVelocity, settle / responseScale, 9f, dt);
+        filtered = anchorPosition + armDir * armDist;
+        hideCloseSubject = armDist < CloseHideDistance;
+    }
+
+    private static float ForegroundClip(Vector3 position, Quaternion rotation, Vector3 focus, int mask, float original)
+    {
+        Vector3 offset = position - focus;
+        float distance = offset.magnitude;
+        if (distance < 0.8f || !Physics.SphereCast(focus, ProbeRadius, offset / distance, out var hit,
+                distance, mask, QueryTriggerInteraction.Ignore)) return original;
+
+        // Project onto camera depth, leaving space for the subject even during a pan.
+        Vector3 forward = rotation * Vector3.forward;
+        float subjectDepth = Vector3.Dot(focus - position, forward);
+        float obstacleDepth = Vector3.Dot(hit.point - position, forward);
+        return Mathf.Max(original, Mathf.Min(subjectDepth - 0.6f, obstacleDepth + 0.22f));
+    }
+
+    private static float ScoreVisibility(PlayerControllerB p, Vector3 camPos, int worldMask, bool structural = false)
     {
         Vector3 basePos = p.transform.position;
         Vector3 right = p.transform.right * 0.24f;
@@ -289,10 +494,12 @@ internal sealed class Rig
         Vector3 chestPos = basePos + Vector3.up * (p.isCrouching ? 0.78f : 1.15f);
 
         int visible = 0;
-        if (!Physics.Linecast(camPos, headPos, worldMask, QueryTriggerInteraction.Ignore)) visible++;
-        if (!Physics.Linecast(camPos, chestPos, worldMask, QueryTriggerInteraction.Ignore)) visible++;
-        if (!Physics.Linecast(camPos, chestPos + right, worldMask, QueryTriggerInteraction.Ignore)) visible++;
-        if (!Physics.Linecast(camPos, chestPos - right, worldMask, QueryTriggerInteraction.Ignore)) visible++;
+        bool Blocked(Vector3 point) => structural ? IndoorDirector.Blocked(camPos, point, worldMask)
+            : Physics.Linecast(camPos, point, worldMask, QueryTriggerInteraction.Ignore);
+        if (!Blocked(headPos)) visible++;
+        if (!Blocked(chestPos)) visible++;
+        if (!Blocked(chestPos + right)) visible++;
+        if (!Blocked(chestPos - right)) visible++;
         return visible * 0.25f;
     }
 
@@ -455,7 +662,7 @@ internal sealed class Rig
                 Vector3 dir = move.normalized;
                 trailForward = trailForward.sqrMagnitude < 0.01f
                     ? dir
-                    : Vector3.Slerp(trailForward, dir, 0.14f).normalized;
+                    : Vector3.Slerp(trailForward, dir, 1f - Mathf.Exp(-4.5f * Time.unscaledDeltaTime)).normalized;
             }
         }
 
@@ -463,103 +670,176 @@ internal sealed class Rig
 
         if (!fixedPoint)
         {
-            float targetDist = currentArea switch
+            float baseDist = currentArea switch
             {
                 Area.Ship => 1.75f * zoom,
                 Area.Vehicle => 4.2f * zoom,
                 Area.Outside => 3.6f * zoom,
-                _ => 2.4f * zoom
+                _ => 2.45f * zoom
             };
-            float height = currentArea switch
+            float targetDist = baseDist * postureDistScale;
+            float baseHeight = currentArea switch
             {
                 Area.Ship => 0.42f,
                 Area.Vehicle => 1.65f,
                 Area.Outside => 1.15f,
                 _ => 0.68f
             };
+            float height = Mathf.Max(0.22f, baseHeight + postureHeightOffset + headroomOffset);
 
-            int stepsBack = currentArea == Area.Outside ? 14 : currentArea == Area.Ship ? 6 : 10;
-            Vector3 anchor = trail[Shots.Cycle(head, -Math.Min(length - 1, stepsBack), trail.Length)];
+            int maxSteps = currentArea == Area.Outside ? 14 : currentArea == Area.Ship ? 6 : 10;
+            int countBack = Math.Min(length - 1, maxSteps);
+            Vector3 anchor = trail[head];
+            for (int step = 1; step <= countBack; step++)
+            {
+                Vector3 pt = trail[Shots.Cycle(head, -step, trail.Length)];
+                if (!(indoorCutaway && currentArea == Area.Inside ? IndoorDirector.Blocked(focus, pt, worldMask)
+                    : Physics.Linecast(focus, pt, worldMask, QueryTriggerInteraction.Ignore)))
+                    anchor = pt;
+                else if (step >= 3)
+                    break;
+            }
+
             Vector3 fromFocus = anchor - focus;
-            if (fromFocus.sqrMagnitude < 1.2f)
-                anchor = focus + pathBack * targetDist;
-            else
-                anchor = focus + fromFocus.normalized * Mathf.Clamp(fromFocus.magnitude, targetDist * 0.75f, targetDist * 1.15f);
-
-            return anchor + Vector3.up * height;
+            float dist = fromFocus.magnitude;
+            float weight = Shots.TrailBlendWeight(dist, 0.6f, 1.5f);
+            Vector3 trailDir = dist > 0.05f ? fromFocus / dist : pathBack;
+            Vector3 blendedDir = Vector3.Slerp(pathBack, trailDir, weight).normalized;
+            float desiredDist = Mathf.Lerp(targetDist, Mathf.Clamp(dist, targetDist * 0.78f, targetDist * 1.15f), weight);
+            if (indoorCutaway && currentArea == Area.Inside)
+            {
+                // Leave room on the travel side of the subject. The dolly owns translation and braking.
+                Vector3 shoulder = Vector3.Cross(blendedDir, Vector3.up).normalized;
+                float room = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.85f, 2.65f, dist));
+                float reach = Mathf.Lerp(targetDist * 1.19f, desiredDist * 1.19f, weight);
+                return focus + blendedDir * reach + shoulder * (.16f + .4f * room) + Vector3.up * (height + 0.12f);
+            }
+            return focus + blendedDir * desiredDist + Vector3.up * height;
         }
 
         // Fixed monitor (indoors/ship) or high-angle aerial surveillance (outdoors/vehicle).
-        float maxStationDist = (currentArea == Area.Outside || currentArea == Area.Vehicle ? 14f : 7.5f) * Mathf.Max(1f, zoom);
+        float maxStationDist = (currentArea == Area.Outside || currentArea == Area.Vehicle ? 15f : 8.5f) * Mathf.Max(1f, zoom);
         if (time >= probe || !hasStation)
         {
-            probe = time + 0.30f;
-            bool needRepick = !hasStation
-                || (station - focus).sqrMagnitude > maxStationDist * maxStationDist
-                || ScoreVisibility(p, station, worldMask) < 0.5f;
+            bool indoorMonitor = indoorCutaway && currentArea == Area.Inside;
+            probe = time + (indoorMonitor ? .16f : .30f);
+            bool blocked = hasStation && ScoreVisibility(p, station, worldMask, indoorMonitor) < (indoorMonitor ? .75f : .5f);
+            if (!blocked) blockedSince = -1f;
+            else if (blockedSince < 0f) blockedSince = time;
+            float separation = Vector3.Distance(station, focus);
+            // Preserve a clear shot a little longer when the subject runs away.
+            float range = indoorMonitor && !blocked ? maxStationDist * 1.2f : maxStationDist;
+            bool needRepick = !hasStation || separation > range
+                || (indoorMonitor && separation < 1f)
+                || (blocked && (!indoorMonitor || time - blockedSince >= .32f || time >= holdStationUntil));
 
             if (needRepick)
             {
+                bool hadPriorStation = hasStation;
                 Tile roomTile = currentArea == Area.Inside ? ResolveIndoorTile(p) : null;
                 bool outdoorLike = currentArea == Area.Outside || currentArea == Area.Vehicle;
                 Vector3 probeOrigin = outdoorLike
                     ? focus + Vector3.ClampMagnitude(smoothVel * 1.4f, 4.5f)
                     : focus;
 
-                int rays = outdoorLike ? 8 : 6;
+                int rays = 8;
                 float radius = currentArea switch
                 {
                     Area.Ship => 2.2f * zoom,
                     Area.Vehicle => 8.5f * zoom,
                     Area.Outside => 6.8f * zoom,
-                    _ => 4.1f * zoom
+                    _ => 4.3f * zoom
                 };
                 float baseHeight = currentArea switch
                 {
-                    Area.Ship => 0.55f,
-                    Area.Vehicle => 3.4f,
-                    Area.Outside => 2.9f,
-                    _ => 1.65f
+                    Area.Ship => 0.58f,
+                    Area.Vehicle => 3.5f,
+                    Area.Outside => 3.1f,
+                    _ => 1.75f
                 };
 
                 float bestScore = -1f;
-                Vector3 bestCandidate = focus + pathBack * (radius * 0.6f) + Vector3.up * baseHeight;
+                Vector3 future = focus + Vector3.ClampMagnitude(smoothVel * .6f, 2.3f);
+                Vector3 bestCandidate = focus + pathBack * (radius * 0.65f) + Vector3.up * baseHeight;
                 bool foundGood = false;
+                float minDist = currentArea == Area.Ship ? 1.0f : 1.5f;
 
-                for (int i = 0; i < rays; i++)
+                for (int tier = 0; tier < 2; tier++)
                 {
-                    float angle = (360f / rays) * i + 22.5f;
-                    float h = baseHeight + (i % 2 == 0 ? 0.35f : -0.2f);
-                    Vector3 raw = probeOrigin + Quaternion.Euler(0f, angle, 0f) * pathBack * radius + Vector3.up * h;
-                    if (roomTile) raw = ClampInsideTile(roomTile, raw);
-                    raw = ApplyGroundClearance(p, raw, currentArea, worldMask);
-
-                    Vector3 placedPos = ProbeArm(focus, raw, worldMask, out float dist);
-                    if (dist < 0.9f) continue;
-                    if (Physics.CheckSphere(placedPos, ClearanceRadius, worldMask, QueryTriggerInteraction.Ignore)) continue;
-
-                    float floorMax = outdoorLike ? 18f : 10f;
-                    if (!Physics.Raycast(placedPos, Vector3.down, floorMax, worldMask, QueryTriggerInteraction.Ignore)) continue;
-
-                    float vis = ScoreVisibility(p, placedPos, worldMask);
-                    if (vis < 0.75f) continue;
-
-                    // Prefer comfortable framing distance with travel headroom.
-                    float ideal = radius * 0.75f;
-                    float distFit = 1f - Mathf.Clamp01(Mathf.Abs(dist - ideal) / Mathf.Max(1f, radius));
-                    float score = vis * 2.0f + distFit + Mathf.Min(dist, radius) * 0.12f;
-                    if (score > bestScore)
+                    float tierH = baseHeight + (tier == 0 ? 0.35f : -0.25f);
+                    for (int i = 0; i < rays; i++)
                     {
-                        bestScore = score;
-                        bestCandidate = placedPos;
-                        foundGood = true;
+                        float angle = (360f / rays) * i + (tier == 0 ? 22.5f : 0f);
+                        Vector3 raw = probeOrigin + Quaternion.Euler(0f, angle, 0f) * pathBack * radius + Vector3.up * tierH;
+                        if (roomTile) raw = ClampInsideTile(roomTile, raw);
+                        raw = ApplyGroundClearance(p, raw, currentArea, worldMask);
+
+                        Vector3 placedPos = ProbeArm(focus, raw, worldMask, out float dist);
+                        if (dist < minDist) continue;
+                        if (Physics.CheckSphere(placedPos, ClearanceRadius, worldMask, QueryTriggerInteraction.Ignore)) continue;
+
+                        float floorMax = outdoorLike ? 18f : 10f;
+                        if (!Physics.Raycast(placedPos, Vector3.down, floorMax, worldMask, QueryTriggerInteraction.Ignore)) continue;
+
+                        float vis = ScoreVisibility(p, placedPos, worldMask, indoorMonitor);
+                        if (vis < 0.75f) continue;
+
+                        // Prefer comfortable framing distance with extra wall breathing room.
+                        float wallBonus = Physics.CheckSphere(placedPos, ClearanceRadius * 1.55f, worldMask, QueryTriggerInteraction.Ignore) ? 0f : 0.45f;
+                        float ideal = radius * 0.78f;
+                        float distFit = 1f - Mathf.Clamp01(Mathf.Abs(dist - ideal) / Mathf.Max(1f, radius));
+                        float score = vis * 2.0f + distFit + wallBonus + Mathf.Min(dist, radius) * 0.12f;
+                        if (indoorMonitor)
+                        {
+                            // Reject overhead crossings, including the first shot when
+                            // there is not enough velocity history to predict the route.
+                            Vector3 route = smoothVel.sqrMagnitude > .36f ? smoothVel.normalized : -pathBack;
+                            Vector3 relative = placedPos - focus;
+                            relative.y = 0;
+                            float along = Mathf.Clamp(Vector3.Dot(relative, route), 0, 5);
+                            if ((relative - route * along).sqrMagnitude < 2.25f) continue;
+                            // A clear endpoint can still cross the subject mid-transition.
+                            // Keep the move on the same side of the predicted path.
+                            if (hadPriorStation)
+                            {
+                                Vector3 start = station - focus;
+                                start.y = 0;
+                                if (Vector3.Dot(relative.normalized, start.normalized) < .57f ||
+                                    (placedPos - station).sqrMagnitude > 90.25f) continue;
+                            }
+                            if (!hadPriorStation) score += Vector3.Dot(relative.normalized, pathBack);
+                            // Prefer a station that will still see the next stretch of the route.
+                            if (!IndoorDirector.Blocked(placedPos, future, worldMask))
+                                score += .6f;
+                            if (hadPriorStation)
+                                score += 1.25f * Vector3.Dot((station - focus).normalized, (placedPos - focus).normalized);
+                        }
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            bestCandidate = placedPos;
+                            foundGood = true;
+                        }
                     }
                 }
 
                 if (foundGood)
                 {
+                    if (!indoorMonitor && hadPriorStation && (bestCandidate - station).sqrMagnitude > 1.0f && hasLastPose)
+                        BeginBlend(0.28f);
+                    blockedSince = -1f;
+                    holdStationUntil = time + 1.15f;
                     station = bestCandidate;
                     hasStation = true;
+                }
+                else if (indoorMonitor && (!hasStation || separation > maxStationDist || blocked))
+                {
+                    // Tight catwalks may reject the entire tile search. Recover locally
+                    // through the normal tripod transition instead of resetting the rig.
+                    station = ProbeArm(focus, focus + pathBack * 2.75f + Vector3.up * .55f, worldMask, out _);
+                    hasStation = true;
+                    holdStationUntil = time + 1.15f;
+                    blockedSince = -1;
                 }
                 else if (!hasStation)
                 {
@@ -624,21 +904,80 @@ internal sealed class Rig
 
     public void Pose(StartOfRound round, PlayerControllerB p)
     {
+        try { PoseCore(round, p); }
+        finally
+        {
+            // Disable only on exit. Re-registering an HDRP camera every frame
+            // discards temporal history and churns render resources.
+            if (veil && !veil.PreparedThisFrame) veil.Hide();
+        }
+    }
+
+    private void PoseCore(StartOfRound round, PlayerControllerB p)
+    {
         if (!round || !round.spectateCamera || !p || p.isPlayerDead || !p.isPlayerControlled || !p.gameplayCamera) return;
 
-        var currentArea = Classify(p);
         float dt = Mathf.Min(0.09f, Time.unscaledDeltaTime);
         var eye = p.gameplayCamera.transform;
         Vector3 subjPos = p.transform.position;
-        Vector3 focus = Vector3.Lerp(subjPos, eye.position, 0.69f);
+        Vector3 rawFocus = Vector3.Lerp(subjPos, eye.position, 0.69f);
+        var currentArea = Classify(p, rawFocus);
+        bool jump = subject == p && mode == Perspective.Route &&
+            (subjPos - lastSubjectPos).sqrMagnitude > (arrivalTime < .01f ? 2.25f : 25f);
+        if (jump && arrivalTime >= .01f)
+        {
+            Vector3 previous = lastWorldPos - lastFocus;
+            if (!hasLastPose || previous.sqrMagnitude < .25f) jump = false;
+            else arrivalOffset = previous;
+        }
 
-        if (subject != p || area != currentArea)
+        // Auto-enter F1 tracking when teammate enters a facility, until viewer manually chooses a mode this life.
+        if (autoTrackIndoors && !manualChosenThisLife && mode == Perspective.Native && !returningNative && p.isInsideFactory)
+        {
+            mode = Perspective.Route;
+            fixedPoint = false;
+            if (hasLastPose) BeginBlend(0.35f);
+            Restart(keepBlend: hasLastPose);
+        }
+
+        // Smooth vertical focus on stairs/rubble while following fast drops without lag.
+        if (!hasSmoothFocusY || Mathf.Abs(rawFocus.y - smoothFocusY) > 1.35f || currentArea == Area.Elevator)
+        {
+            smoothFocusY = rawFocus.y;
+            smoothFocusYVel = 0f;
+            hasSmoothFocusY = true;
+        }
+        else
+        {
+            smoothFocusY = Shots.SpringDamp(smoothFocusY, rawFocus.y, ref smoothFocusYVel, dt, 0.25f);
+        }
+        Vector3 focus = new Vector3(rawFocus.x, mode == Perspective.Eyes ? rawFocus.y : smoothFocusY, rawFocus.z);
+
+        if (subject != p)
         {
             subject = p;
             area = currentArea;
             lastSubjectPos = subjPos;
             hasLastPose = false;
             Restart(keepBlend: false);
+        }
+        else if (area != currentArea)
+        {
+            bool teleported = (subjPos - lastSubjectPos).sqrMagnitude > 25f;
+            area = currentArea;
+            if (teleported)
+            {
+                lastSubjectPos = subjPos;
+                hasLastPose = false;
+                Restart(keepBlend: false);
+            }
+            else
+            {
+                if (hasLastPose && mode != Perspective.Native) BeginBlend(0.32f);
+                hasStation = false;
+                probe = 0f;
+                cachedTile = null;
+            }
         }
 
         if (mode == Perspective.Native && !returningNative)
@@ -663,10 +1002,30 @@ internal sealed class Rig
         }
         lastSubjectPos = subjPos;
 
+        int worldMask = round.collidersAndRoomMaskAndDefault;
+
+        // Posture-adaptive framing (sprint widens, crouch eases closer/lower) + ceiling headroom probe.
+        var (wantDistScale, wantHeightOff) = Shots.PostureFramingScale(p.isSprinting || smoothVel.magnitude > 4.2f, p.isCrouching);
+        postureDistScale = Shots.SpringDamp(postureDistScale, wantDistScale, ref postureDistVel, dt, 0.35f);
+        postureHeightOffset = Shots.SpringDamp(postureHeightOffset, wantHeightOff, ref postureHeightVel, dt, 0.32f);
+        float targetHeadroom = 0f;
+        if (currentArea == Area.Inside)
+        {
+            if (IndoorDirector.Structure(focus, Vector3.up, 3f, 0, worldMask, out var ceilHit))
+                targetHeadroom = ceilHit.distance < 1.5f ? Mathf.Clamp(ceilHit.distance - 1.5f, -0.42f, 0f) : (ceilHit.distance > 2.3f ? 0.20f : 0f);
+            else
+                targetHeadroom = 0.22f;
+        }
+        headroomOffset = Shots.SpringDamp(headroomOffset, targetHeadroom, ref headroomVel, dt, 0.35f);
+
         Vector3 position = eye.position;
+        bool cutaway = indoorCutaway && currentArea == Area.Inside
+            && (mode == Perspective.Route || mode == Perspective.Rail);
+        bool directed = cutaway && mode == Perspective.Route;
+        if (!directed) director.Reset();
+        if (!cutaway || directed) indoorActive = false;
         Quaternion rotation = eye.rotation;
         time += dt;
-        int worldMask = round.collidersAndRoomMaskAndDefault;
 
         if (mode == Perspective.Native)
         {
@@ -678,50 +1037,104 @@ internal sealed class Rig
         }
         else if (mode != Perspective.Eyes)
         {
-            if (placed && (filtered - focus).sqrMagnitude > 144f)
+            if (placed && (jump || (lastFocus - focus).sqrMagnitude > (directed ? 36f : 144f)))
             {
                 Restart(keepBlend: false);
                 time = dt;
             }
 
             float yaw = p.transform.eulerAngles.y;
-            heading = placed ? Shots.SmoothAngleDelta(heading, yaw, dt, style == 10 ? 2f : 5f) : yaw;
+            heading = placed ? Shots.SmoothAngleDelta(heading, yaw, dt, (style == 10 ? 2.5f : 5f) * responseScale) : yaw;
             Quaternion facing = Quaternion.Euler(0f, heading, 0f);
 
             Vector3 desired;
-            if (mode == Perspective.Route)
+            if (currentArea == Area.Elevator && cachedElevator && cachedElevator.elevatorInsidePoint)
+            {
+                // Cabin-relative upper corner lens for Mineshaft elevator vertical travel.
+                Transform cab = cachedElevator.elevatorInsidePoint;
+                desired = cab.TransformPoint(new Vector3(0.95f, 1.85f, -0.95f));
+            }
+            else if (mode == Perspective.Route)
             {
                 desired = Follow(p, focus, facing * Vector3.back, currentArea, worldMask);
             }
+            else if (style == 10)
+            {
+                // Polar critically-damped "Shining Follow" orbiting smoothly behind the player without cutting through the body.
+                float targetYaw = yaw + 180f;
+                float wantRadius = 2.85f * Shots.ContextScale(currentArea == Area.Inside, currentArea == Area.Ship, currentArea == Area.Vehicle) * zoom * postureDistScale;
+                float wantHeight = 1.45f + postureHeightOffset + headroomOffset;
+                if (!hasPolarShining)
+                {
+                    Vector3 off = (hasLastPose ? lastWorldPos : (subjPos + facing * Vector3.back * wantRadius)) - subjPos;
+                    off.y = 0f;
+                    polarYaw = off.sqrMagnitude > 0.04f ? Mathf.Atan2(off.x, off.z) * Mathf.Rad2Deg : targetYaw;
+                    polarRadius = Mathf.Clamp(off.magnitude, 1.3f, wantRadius * 1.4f);
+                    polarHeight = wantHeight;
+                    polarYawVel = polarRadiusVel = polarHeightVel = 0f;
+                    hasPolarShining = true;
+                }
+                float unwrappedTargetYaw = polarYaw + Mathf.DeltaAngle(polarYaw, targetYaw);
+                float springResp = 0.22f / responseScale;
+                polarYaw = Shots.SpringDamp(polarYaw, unwrappedTargetYaw, ref polarYawVel, dt, springResp);
+                polarRadius = Shots.SpringDamp(polarRadius, wantRadius, ref polarRadiusVel, dt, springResp);
+                polarHeight = Shots.SpringDamp(polarHeight, wantHeight, ref polarHeightVel, dt, springResp);
+                desired = subjPos + Quaternion.Euler(0f, polarYaw, 0f) * Vector3.forward * Mathf.Max(1.1f, polarRadius) + Vector3.up * polarHeight;
+            }
             else
             {
+                hasPolarShining = false;
                 var rail = Shots.Rail(style, time);
                 float scale = Shots.ContextScale(currentArea == Area.Inside, currentArea == Area.Ship, currentArea == Area.Vehicle) * zoom;
                 desired = subjPos + facing * new Vector3(rail.x * scale, rail.y * Mathf.Min(scale, 1.35f), rail.z * scale);
             }
 
-            Vector3 dodged = ResolveDodgedTarget(p, focus, desired, currentArea, worldMask);
-            Vector3 targetDelta = dodged - focus;
-            float targetDist = Mathf.Max(0.22f, targetDelta.magnitude);
-            Vector3 targetDir = targetDelta.sqrMagnitude > 0.0001f ? targetDelta / targetDist : (facing * Vector3.back);
-
-            if (!placed)
+            if (directed)
             {
-                armDir = targetDir;
-                armDist = targetDist;
+                filtered = director.Place(fixedPoint, desired, focus, smoothVel,
+                    fixedPoint ? null : ResolveIndoorTile(p), worldMask, dt, responseScale);
+                hideCloseSubject = (filtered-focus).sqrMagnitude < CloseHideDistance * CloseHideDistance;
+            }
+            else if (cutaway)
+            {
+                PlaceRail(focus, desired, dt, worldMask);
+            }
+            else if ((mode == Perspective.Route && fixedPoint) || currentArea == Area.Elevator)
+            {
+                // World-anchored surveillance / aerial / elevator cabin vantage: hold anchored and pan upright onto the player.
+                Vector3 groundedStation = ApplyGroundClearance(p, desired, currentArea, worldMask);
+                filtered = ProbeArm(focus, groundedStation, worldMask, out float stationDist);
+                armDist = stationDist;
+                Vector3 stDelta = filtered - focus;
+                armDir = stDelta.sqrMagnitude > 0.0001f ? stDelta / Mathf.Max(0.01f, stationDist) : (facing * Vector3.back);
+                hideCloseSubject = stationDist < CloseHideDistance;
             }
             else
             {
-                armDir = Vector3.Slerp(armDir, targetDir, 1f - Mathf.Exp(-dt * 9f)).normalized;
-                float distAlpha = Shots.AsymmetricAlpha(armDist, targetDist, dt, 30f, 3.4f);
-                armDist = Mathf.Lerp(armDist, targetDist, distAlpha);
+                Vector3 dodged = ResolveDodgedTarget(p, focus, desired, currentArea, worldMask);
+                Vector3 targetDelta = dodged - focus;
+                float targetDist = Mathf.Max(0.22f, targetDelta.magnitude);
+                Vector3 targetDir = targetDelta.sqrMagnitude > 0.0001f ? targetDelta / targetDist : (facing * Vector3.back);
+
+                if (!placed)
+                {
+                    armDir = targetDir;
+                    armDist = targetDist;
+                }
+                else
+                {
+                    float catchUpBoost = armDist > targetDist * 1.75f ? 1.8f : 1.0f;
+                    armDir = Vector3.Slerp(armDir, targetDir, 1f - Mathf.Exp(-dt * 9f * responseScale * catchUpBoost)).normalized;
+                    float distAlpha = Shots.AsymmetricAlpha(armDist, targetDist, dt, 30f * responseScale, 3.4f * responseScale * catchUpBoost);
+                    armDist = Mathf.Lerp(armDist, targetDist, distAlpha);
+                }
+
+                Vector3 smoothGoal = ApplyGroundClearance(p, focus + armDir * armDist, currentArea, worldMask);
+                filtered = ProbeArm(focus, smoothGoal, worldMask, out float finalDist);
+                armDist = Mathf.Min(armDist, finalDist);
+                hideCloseSubject = finalDist < CloseHideDistance;
             }
 
-            Vector3 smoothGoal = ApplyGroundClearance(p, focus + armDir * armDist, currentArea, worldMask);
-            filtered = ProbeArm(focus, smoothGoal, worldMask, out float finalDist);
-            armDist = Mathf.Min(armDist, finalDist);
-
-            hideCloseSubject = finalDist < CloseHideDistance;
             if (hideCloseSubject && time >= refresh)
             {
                 refresh = time + 0.5f;
@@ -729,8 +1142,18 @@ internal sealed class Rig
             }
 
             Vector3 lookDelta = focus - filtered;
-            Quaternion look = lookDelta.sqrMagnitude > 0.0004f ? Quaternion.LookRotation(lookDelta) : eye.rotation;
-            aim = placed ? Quaternion.Slerp(aim, look, 1f - Mathf.Exp(-dt * 12f)) : look;
+            if (directed)
+            {
+                var camera = round.spectateCamera;
+                Vector3 composition = focus - Vector3.up * (p.isCrouching ? .12f : .28f);
+                aim = director.Compose(filtered, composition, smoothVel, camera.fieldOfView,
+                    camera.aspect, dt, responseScale);
+                filtered = director.Frame(filtered, aim, focus, smoothVel, camera.fieldOfView, camera.aspect, dt);
+            }
+            else if (!placed)
+                aim = lookDelta.sqrMagnitude > 0.0004f ? Quaternion.LookRotation(lookDelta) : eye.rotation;
+            else
+                aim = UprightAim(aim, lookDelta, dt, 0.09f / responseScale, (cutaway ? 160f : 280f) * responseScale);
             placed = true;
             position = filtered;
             rotation = aim;
@@ -772,9 +1195,24 @@ internal sealed class Rig
         bool blending = blendT < blendDur;
         if (blending)
         {
-            blendT += dt;
             Vector3 targetOffset = position - focus;
-            if ((blendFromOffset - targetOffset).sqrMagnitude > 100f)
+            bool exteriorRoute = mode == Perspective.Route && !directed;
+            if ((exteriorRoute || mode == Perspective.Rail) && blendT == 0f)
+            {
+                float angle = Vector3.Angle(blendFromOffset, targetOffset);
+                float travel = Vector3.Distance(blendFromOffset, targetOffset);
+                blendDur = Mathf.Max(blendDur, Mathf.Min(1.65f, Mathf.Max(angle / 92f, travel / 15f)));
+            }
+            if (directed && blendT == 0f)
+            {
+                float arc = Vector3.Angle(blendFromOffset, targetOffset);
+                float turn = Quaternion.Angle(blendFromRot, rotation);
+                float distance = Mathf.Abs(blendFromOffset.magnitude - targetOffset.magnitude);
+                float sweep = arc * Mathf.Deg2Rad * .5f * (blendFromOffset.magnitude + targetOffset.magnitude);
+                blendDur = Shots.IndoorBlendSeconds(blendDur, Mathf.Max(arc, turn), Mathf.Sqrt(distance*distance + sweep*sweep));
+            }
+            blendT += dt;
+            if (mode != Perspective.Route && (blendFromOffset - targetOffset).sqrMagnitude > 100f)
             {
                 blendT = blendDur;
                 returningNative = false;
@@ -793,11 +1231,15 @@ internal sealed class Rig
             }
             else
             {
-                float t = Shots.SmootherStep(blendT / blendDur);
+                float t = directed ? Shots.StationTravel(blendT / blendDur) : Shots.SmootherStep(blendT / blendDur);
                 float fromDist = blendFromOffset.magnitude;
                 float toDist = targetOffset.magnitude;
                 Vector3 arcPos;
-                if (fromDist > 0.08f && toDist > 0.08f)
+                if ((mode == Perspective.Route || mode == Perspective.Rail) && fromDist > .75f && toDist > .75f)
+                {
+                    arcPos = focus + LevelArc(blendFromOffset, targetOffset, t, ref blendTurn);
+                }
+                else if (fromDist > 0.08f && toDist > 0.08f)
                 {
                     Vector3 fromDir = blendFromOffset / fromDist;
                     Vector3 toDir = targetOffset / toDist;
@@ -824,21 +1266,58 @@ internal sealed class Rig
                 if ((arcPos - focus).magnitude > 0.25f)
                 {
                     arcPos = ApplyGroundClearance(p, arcPos, currentArea, worldMask);
-                    position = ProbeArm(focus, arcPos, worldMask, out _);
+                    position = cutaway ? arcPos : ProbeArm(focus, arcPos, worldMask, out _);
                 }
                 else
                 {
                     position = arcPos;
                 }
                 rotation = Quaternion.Slerp(blendFromRot, rotation, t);
+                if ((mode == Perspective.Route || mode == Perspective.Rail) && (focus - position).sqrMagnitude > .04f)
+                {
+                    Quaternion centered = Quaternion.LookRotation(focus - position);
+                    rotation = Quaternion.Slerp(rotation, centered, 4f * t * (1f - t));
+                }
                 blending = blendT < blendDur;
             }
         }
 
+        // A remote teleport can arrive over several frames. Carry the old
+        // viewing direction to the destination, then ease into the new rig.
+        if (jump)
+        {
+            arrivalTime = 0f;
+            arrivalTurn = 0f;
+            blendT = blendDur;
+            blending = false;
+        }
+        if (mode == Perspective.Route && !blending && arrivalTime < Shots.ArrivalDuration)
+        {
+            float weight = Shots.ArrivalWeight(arrivalTime);
+            // Interpolate in the horizontal plane so opposite bearings cannot arc overhead.
+            Vector3 offset = LevelArc(arrivalOffset, position - rawFocus, 1f - weight, ref arrivalTurn);
+            position = cutaway ? rawFocus + offset : ProbeArm(rawFocus, rawFocus + offset, worldMask, out _);
+            Vector3 look = rawFocus - position;
+            if (look.sqrMagnitude > .01f)
+                rotation = Quaternion.Slerp(rotation, Quaternion.LookRotation(look), weight);
+            if (!jump) arrivalTime += dt;
+        }
+        else arrivalTime = 2f;
+
+        // A remote teleport can interpolate across floors before the area flag arrives.
+        // Keep the subject inside the central cone while the station catches up.
+        if (mode == Perspective.Route || mode == Perspective.Rail)
+        {
+            Vector3 toSubject = rawFocus - position;
+            if (toSubject.sqrMagnitude > .36f && Vector3.Angle(rotation * Vector3.forward, toSubject) > 20f)
+                rotation = Quaternion.RotateTowards(Quaternion.LookRotation(toSubject), rotation, 20f);
+        }
+
         // Distance-staged 1st <-> 3rd person visibility prevents helmet-interior clipping and floating arms.
+        // Only show first-person local arms mesh when the spectated subject owns it (remote players' local arms are un-animated).
         float eyeDist = (position - eye.position).magnitude;
-        showArmsNow = mode == Perspective.Eyes && (!blending || eyeDist <= EyeArmsShowDistance);
-        hideBodyNow = showArmsNow || eyeDist <= EyeBodyHideDistance || hideCloseSubject;
+        showArmsNow = mode == Perspective.Eyes && p.IsOwner && (!blending || eyeDist <= EyeArmsShowDistance);
+        hideBodyNow = (mode == Perspective.Eyes && (!blending || eyeDist <= EyeBodyHideDistance)) || eyeDist <= EyeBodyHideDistance || hideCloseSubject;
         if (hideBodyNow && (hide.Count == 0 || time >= refresh))
         {
             refresh = time + 0.5f;
@@ -856,13 +1335,56 @@ internal sealed class Rig
         orientation = lens.localRotation;
         clip = borrowed.nearClipPlane;
         mask = borrowed.cullingMask;
+        savedFov = borrowed.fieldOfView;
+        hasSavedFov = true;
         lens.SetPositionAndRotation(position, rotation);
         if (hideBodyNow)
             borrowed.nearClipPlane = Mathf.Min(clip, 0.04f);
+        else if (cutaway)
+        {
+            float obstruction = ForegroundClip(position, rotation, focus, worldMask, clip);
+            float depth = Vector3.Dot(focus - position, rotation * Vector3.forward);
+            float limit = Mathf.Max(clip, Mathf.Min(2.15f, depth - 0.49f));
+            clipDepth = Mathf.MoveTowards(clipDepth, Mathf.Min(limit, obstruction),
+                dt * (obstruction > clipDepth ? 11f : 2.8f));
+            bool local = localReveal && HUDManager.Instance && HUDManager.Instance.playerScreenTexture
+                && HUDManager.Instance.playerScreenTexture.isActiveAndEnabled && HUDManager.Instance.playerScreenTexture.texture;
+            if (!local) borrowed.nearClipPlane = Mathf.Clamp(clipDepth, clip, limit);
+            bool covered = ScoreVisibility(p, position, worldMask) < .75f;
+            blurWeight = Mathf.MoveTowards(blurWeight, covered ? 1f : 0f, dt * (covered ? 6f : 2.7f));
+            if ((local || foregroundBlur) && blurWeight > 0.01f && HUDManager.Instance && HUDManager.Instance.playerScreenTexture)
+            {
+                var screen = HUDManager.Instance.playerScreenTexture;
+                if (veil && veil.transform.parent != screen.rectTransform)
+                {
+                    UnityEngine.Object.Destroy(veil.gameObject);
+                    veil = null;
+                }
+                if (!veil) veil = ForegroundVeil.Create(screen);
+                veil.Prepare(screen, borrowed, focus, p.transform.position, blurWeight, foregroundBlur, local, obstruction);
+            }
+        }
+
+        // Temporary cabin wide-angle lens (Mineshaft elevator) or custom First-Person FOV.
+        float targetFov = currentArea == Area.Elevator
+            ? Mathf.Max(90f, savedFov)
+            : (mode == Perspective.Eyes && firstPersonFov >= 40f ? firstPersonFov : savedFov);
+        if (cabinFov < 1f) cabinFov = savedFov;
+        cabinFov = Mathf.SmoothDamp(cabinFov, targetFov, ref cabinFovVel, 0.35f, 90f, dt);
+        if (Mathf.Abs(cabinFov - savedFov) > 0.05f)
+            borrowed.fieldOfView = cabinFov;
     }
 
     public void BeforeCamera(ScriptableRenderContext _, Camera c)
     {
+        if (fillLight)
+            fillLight.enabled = wantFillLight && activeSpectateCam && (c == activeSpectateCam || (veil && veil.IsDetail(c)));
+        if (fillLight && fillLight.enabled && subject && subject.nightVision && subject.nightVision.enabled)
+        {
+            mutedVision = subject.nightVision;
+            mutedVision.enabled = false;
+        }
+
         if (!borrowed || borrowed != c || !subject || saved.Count > 0) return;
         if (!hideBodyNow) return;
 
@@ -890,11 +1412,29 @@ internal sealed class Rig
 
     public void AfterCamera(ScriptableRenderContext _, Camera c)
     {
-        if (c == borrowed) Restore();
+        if (fillLight && (c == activeSpectateCam || (veil && veil.IsDetail(c))))
+        {
+            RestoreVision();
+            fillLight.enabled = false;
+        }
+        if (c == borrowed)
+        {
+            if (veil) veil.Refresh();
+            Restore();
+        }
+    }
+
+    private void RestoreVision()
+    {
+        if (mutedVision) mutedVision.enabled = true;
+        mutedVision = null;
     }
 
     public void Restore()
     {
+        RestoreVision();
+        if (fillLight && fillLight.enabled)
+            fillLight.enabled = false;
         if (ReferenceEquals(borrowed, null)) return;
         if (arms)
         {
@@ -911,7 +1451,9 @@ internal sealed class Rig
             borrowed.transform.SetLocalPositionAndRotation(original, orientation);
             borrowed.nearClipPlane = clip;
             borrowed.cullingMask = mask;
+            if (hasSavedFov) borrowed.fieldOfView = savedFov;
         }
+        hasSavedFov = false;
         borrowed = null;
     }
 }

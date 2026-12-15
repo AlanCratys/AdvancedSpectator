@@ -8,7 +8,8 @@ This independent implementation, its documentation, and its tests were created w
 
 - [Advanced Features](https://github.com/unluckyjori/Advanced-Features) (MIT License, by unluckyjori) and [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) (GPL-3.0, by Auuueser) informed the spectator HUD visual language and interaction design.
 - `ChatProtocol.cs` and `Chat.cs` independently implement a wire-compatible spectator chat client/host channel matching Enhanced Spectator's `EnhancedSpectator.Social.V1` (v5) packet layout so players running either `AdvancedSpectator` or `Enhanced-Spectator` can share spectator chat in the same lobby.
-- `Rig.cs`, `Shots.cs`, and `Panel.cs` are independent single-camera implementations (asymmetric spring-arm deocclusion, multi-ray lateral dodge, terrain clearance, read-only `DunGen.Tile` indoor room bounds, third-party cosmetic render-scope hiding, and native-FPS crew report).
+- `Rig.cs`, `Shots.cs`, and `Panel.cs` are independent spectator implementations (asymmetric spring-arm deocclusion, multi-ray lateral dodge, terrain clearance, read-only `DunGen.Tile` indoor room bounds, third-party cosmetic render-scope hiding, and native-FPS crew report).
+- The optional local reveal uses a second cropped HDRP view. [HDRP Custom Passes](https://github.com/alelievr/HDRP-Custom-Passes) informed the separation of visibility and edge softness.
 - No upstream spectator source files, compiled binaries, AssetBundles, shaders, or art assets are distributed here. No affiliation with or endorsement by upstream authors is implied.
 
 ## Runtime & Third-Party Trademarks

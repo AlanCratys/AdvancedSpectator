@@ -4,8 +4,8 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "ALAN_TEAM"
 name = "AdvancedSpectator"
-versionNumber = "1.0.1"
-description = "Smooth single-camera spectating indoors & outdoors: auto-tracking, aerial monitor, 1st-person POV, 12 film views, smooth transitions, spectator chat (Enhanced Spectator compatible), styled vote HUD & crew report. 流畅单镜头观战、丝滑切镜、观战群聊与动态结算。"
+versionNumber = "1.0.2"
+description = "Spectate with indoor tracking, fixed monitors, optional wall cutaways, first-person and 12 cinematic views. Includes crew HUD, spectator chat and round reports. 室内跟拍、定点监视、局部透视、观战群聊与返航结算。"
 websiteUrl = "https://github.com/AlanCratys/AdvancedSpectator"
 containsNsfwContent = false
 
@@ -14,7 +14,7 @@ BepInEx-BepInExPack = "5.4.2100"
 
 [build]
 icon = "./thunderstore/icon.png"
-readme = "./README.md"
+readme = "./artifacts/README.md"
 outdir = "./dist"
 
 [[build.copy]]

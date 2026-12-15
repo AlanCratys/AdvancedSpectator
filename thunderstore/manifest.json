@@ -1,8 +1,8 @@
 {
   "name": "AdvancedSpectator",
-  "version_number": "1.0.1",
+  "version_number": "1.0.2",
   "website_url": "https://github.com/AlanCratys/AdvancedSpectator",
-  "description": "Smooth single-camera spectating indoors & outdoors: auto-tracking, aerial monitor, 1st-person POV, 12 film views, smooth transitions, spectator chat (Enhanced Spectator compatible), styled vote HUD & crew report. 流畅单镜头观战、丝滑切镜、观战群聊与动态结算。",
+  "description": "Spectate with indoor tracking, fixed monitors, optional wall cutaways, first-person and 12 cinematic views. Includes crew HUD, spectator chat and round reports. 室内跟拍、定点监视、局部透视、观战群聊与返航结算。",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2100"
   ]
