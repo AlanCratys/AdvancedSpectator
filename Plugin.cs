@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 
 namespace AlanTeam.Watch;
 
-[BepInPlugin(Id,"Advanced Spectator","1.0.2")]
+[BepInPlugin(Id,"Advanced Spectator","1.0.3")]
 [BepInDependency("com.example.Advancedfeatures",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Auuueser.EnhancedSpectator",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("ALAN_TEAM.LethalChinese",BepInDependency.DependencyFlags.SoftDependency)]
@@ -77,7 +77,7 @@ public sealed class Plugin : BaseUnityPlugin
             current=this;
             RenderPipelineManager.beginCameraRendering+=rig.BeforeCamera;
             RenderPipelineManager.endCameraRendering+=rig.AfterCamera;
-            Logger.LogInfo("Advanced Spectator 1.0.2 ready.");
+            Logger.LogInfo("Advanced Spectator 1.0.3 ready.");
         }
         catch(Exception e){patcher.UnpatchSelf();Logger.LogError(e);}
     }

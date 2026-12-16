@@ -1,6 +1,6 @@
 # Attribution
 
-Copyright 2026 ALAN_TEAM. Original code and generated icon are licensed under GPL-3.0-only. The full license (`LICENSE`) and complete corresponding source (`Source/`) accompany the package.
+Copyright 2026 ALAN_TEAM. Original code and generated icon are licensed under GPL-3.0-only. See LICENSE.
 
 This independent implementation, its documentation, and its tests were created with AI assistance and are tagged as `AI Generated` on Thunderstore.
 
@@ -15,3 +15,6 @@ This independent implementation, its documentation, and its tests were created w
 ## Runtime & Third-Party Trademarks
 
 Lethal Company, Unity, DunGen, Steam, BepInEx, and Harmony remain the property of their respective authors. This package links only against the locally installed runtime and reads game state and Steam avatars at runtime.
+
+Corresponding source for 1.0.3 (free download via Code → Download ZIP)
+https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.3

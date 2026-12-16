@@ -1,7 +1,7 @@
 <h1 align="center">Advanced Spectator</h1>
 
 <p align="center">
-  <img alt="Version 1.0.2" src="https://img.shields.io/badge/Version-1.0.2-E35B18?style=flat-square&labelColor=24282C">
+  <img alt="Version 1.0.3" src="https://img.shields.io/badge/Version-1.0.3-E35B18?style=flat-square&labelColor=24282C">
   <img alt="Lethal Company V81" src="https://img.shields.io/badge/Lethal%20Company-V81-E35B18?style=flat-square&labelColor=24282C">
   <img alt="BepInEx 5" src="https://img.shields.io/badge/BepInEx-5-526D82?style=flat-square&labelColor=24282C">
   <img alt="Client-Side" src="https://img.shields.io/badge/Client--Side-Yes-2F8F6B?style=flat-square&labelColor=24282C">
@@ -18,7 +18,7 @@
   <a href="#中文">中文</a> · <a href="#english">English</a>
 </p>
 
-## 1.0.2 · Advanced Spectator
+## 1.0.3 · Advanced Spectator
 
 阵亡后，用一个画面跟着队友进厂，或把镜头留在走廊尽头，等他们走入画面。按 `F4` 随时回到原版观战。
 
@@ -220,3 +220,5 @@ Under `[View]` in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`, local reveal
 See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for license, attribution, and source build details.
 
 > **AI Disclosure**: This mod's code, documentation, and tests were independently developed with AI assistance and tagged with `AI Generated` on Thunderstore for transparency.
+
+[完整对应源码与构建说明 · Corresponding source and build files · v1.0.3](https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.3)
