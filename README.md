@@ -167,7 +167,7 @@ Cycle shots with `Z` / `X` and adjust distance with the mouse wheel. Each pair c
 ### 灵感来源与致谢
 
 - **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)**（MIT，作者 `unluckyjori`）：启发了本模组观战卡片的视觉风格、发言状态高亮与返航结算报告的整体呈现思路。
-- **[Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator)**（GPL-3.0，作者 `Auuueser`）：启发了观战运镜、监控视角与观战群聊的交互体验；本模组独立实现了与其兼容的观战聊天通信协议，方便混装房间互通消息。
+- [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) · Auuueser · GPL-3.0 · 观战聊天改编涉及输入、历史同步、消息显示与协议互通，详见 NOTICE.md。
 - 本模组采用独立实现的单画面观战与可选局部渲染，不分发任何上游源码、二进制程序集、Shader 或 AssetBundle，亦不代表上游作者的背书或隶属关系。
 
 完整许可、致谢与源码编译说明见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md) 和 [BUILD.md](BUILD.md)。
@@ -214,7 +214,7 @@ Under `[View]` in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`, local reveal
 ### Inspiration & Credits
 
 - **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)** (MIT License, by `unluckyjori`): Inspired the spectator HUD card aesthetics, speaking indicators, and animated end-of-day mission report presentation.
-- **[Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator)** (GPL-3.0, by `Auuueser`): Inspired the camera tracking, monitoring, and spectator chat experience; this mod independently implements wire-compatible spectator chat messaging so mixed lobbies can chat together.
+- [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) · Auuueser · GPL-3.0 · Spectator chat adaptation (input, history, display and protocol). See NOTICE.md.
 - This project is an independent single-view implementation with optional local rendering. No upstream source files, binaries, shaders, or AssetBundles are distributed, and no affiliation or endorsement is implied.
 
 See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for license, attribution, and source build details.
