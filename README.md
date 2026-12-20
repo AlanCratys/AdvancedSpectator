@@ -168,11 +168,10 @@ Cycle shots with `Z` / `X` and adjust distance with the mouse wheel. Each pair c
 
 - **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)**（MIT，作者 `unluckyjori`）：启发了本模组观战卡片的视觉风格、发言状态高亮与返航结算报告的整体呈现思路。
 - [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) · Auuueser · GPL-3.0 · 观战聊天改编涉及输入、历史同步、消息显示与协议互通，详见 NOTICE.md。
-- 本模组采用独立实现的单画面观战与可选局部渲染，不分发任何上游源码、二进制程序集、Shader 或 AssetBundle，亦不代表上游作者的背书或隶属关系。
 
 完整许可、致谢与源码编译说明见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md) 和 [BUILD.md](BUILD.md)。
 
-> **AI 辅助开发声明**：本模组的代码、文档与测试均在 AI 辅助下独立完成，并已勾选 Thunderstore `AI Generated` 标签以供区分。
+> **AI 辅助开发声明**：本模组的代码、文档与测试均在 AI 辅助下完成，并已勾选 Thunderstore `AI Generated` 标签以供区分。
 
 ## English
 
@@ -215,10 +214,9 @@ Under `[View]` in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`, local reveal
 
 - **[Advanced Features](https://github.com/unluckyjori/Advanced-Features)** (MIT License, by `unluckyjori`): Inspired the spectator HUD card aesthetics, speaking indicators, and animated end-of-day mission report presentation.
 - [Enhanced Spectator](https://github.com/Auuueser/Enhanced-Spectator) · Auuueser · GPL-3.0 · Spectator chat adaptation (input, history, display and protocol). See NOTICE.md.
-- This project is an independent single-view implementation with optional local rendering. No upstream source files, binaries, shaders, or AssetBundles are distributed, and no affiliation or endorsement is implied.
 
 See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for license, attribution, and source build details.
 
-> **AI Disclosure**: This mod's code, documentation, and tests were independently developed with AI assistance and tagged with `AI Generated` on Thunderstore for transparency.
+> **AI Disclosure**: This mod's code, documentation, and tests were developed with AI assistance and tagged with `AI Generated` on Thunderstore for transparency.
 
 [完整对应源码与构建说明 · Corresponding source and build files · v1.0.3](https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.3)
