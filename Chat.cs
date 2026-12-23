@@ -899,7 +899,7 @@ internal sealed class SpectatorChat : IDisposable
             Object.DontDestroyOnLoad(go);
             canvas = go.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 32003;
+            canvas.sortingOrder = 110;
 
             var scaler = go.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

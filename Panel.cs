@@ -41,7 +41,8 @@ internal sealed class Panel : IDisposable
     readonly RawImage targetPhoto;
     readonly Image targetPhotoBg;
     readonly TextMeshProUGUI targetInitial, targetName, targetDetail, targetMode;
-    float targetSpeak;
+    readonly Vector3[] clockCorners=new Vector3[4];
+    float targetSpeak, appliedTargetTopY=32f;
 
     // Bottom-center dead audience bar (Advanced-Features SplitScreenDeadBar style)
     readonly RectTransform deadBar;
@@ -55,8 +56,12 @@ internal sealed class Panel : IDisposable
 
     // Top-right styled vote-to-leave early card
     readonly Image votePlate, voteAccent, voteBadge, voteBarTrack, voteBarFill;
-    readonly TextMeshProUGUI voteBadgeText, voteTitle, voteSub;
-    float voteFill;
+    readonly TextMeshProUGUI voteBadgeText, voteTitle, voteSub, voteNote;
+    float voteFill, lastRenderedVoteFill=-1f;
+    string lastVoteRawText, lastVoteNoteText;
+    int lastVoteFallbackCount=-1, lastVoteFallbackReq=-1, lastVoteShownCount=-1, lastVoteShownReq=-1, lastVoteHoldPct=-1;
+    bool lastVoteLeaving, lastVoteVoted, lastVoteHolding, lastVoteHostOne, lastVoteExpanded;
+    VoteDisplayInfo cachedVoteInfo;
 
     CanvasGroup native, nativeSpecText, nativeVoteText, nativeVoteCount, nativeVoteMeter;
     float alpha, specTextAlpha, voteTextAlpha, voteCountAlpha, voteMeterAlpha;
@@ -67,7 +72,7 @@ internal sealed class Panel : IDisposable
         hud=h;cn=chinese;avatars=pictures;font=h.spectatingPlayerText.font;
         var go=new GameObject("ALAN Crew",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));
         Object.DontDestroyOnLoad(go);
-        canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=31990;
+        canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=100;
         var scale=go.GetComponent<CanvasScaler>();scale.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scale.referenceResolution=new Vector2(1920,1080);scale.matchWidthOrHeight=.5f;
         watch=Stretch(canvas.transform,"WatchHUD");
@@ -123,6 +128,9 @@ internal sealed class Panel : IDisposable
         voteTitle=TextTopLeft(votePlate.transform,86,10,270,28,18,Color.white);
         voteTitle.fontStyle=FontStyles.Bold;
         voteSub=TextTopLeft(votePlate.transform,86,38,270,24,15,softAmber);
+        voteNote=TextTopLeft(votePlate.transform,12,64,344,24,14,amber);
+        voteNote.enableAutoSizing=true;voteNote.fontSizeMin=12;voteNote.fontSizeMax=14;
+        voteNote.gameObject.SetActive(false);
         voteBarTrack=BlockTopLeft(votePlate.transform,"ProgressTrack",4,68,364,5,new Color(1f,1f,1f,.08f));
         voteBarFill=BlockTopLeft(voteBarTrack.transform,"ProgressFill",0,0,364,5,amber);
         var vf=voteBarFill.rectTransform;
@@ -296,14 +304,32 @@ internal sealed class Panel : IDisposable
     void UpdateVoteCard(StartOfRound r,PlayerControllerB local,float dt)
     {
         var tod=TimeOfDay.Instance;
-        bool canShow=r && !r.inShipPhase && !r.shipIsLeaving && local && local.isPlayerDead && r.livingPlayers>0
+        bool hasTime=r && r.currentLevel && r.currentLevel.planetHasTime;
+        bool canShow=hasTime && !r.inShipPhase && !r.shipIsLeaving && local && local.isPlayerDead && r.livingPlayers>0
             && hud && hud.holdButtonToEndGameEarlyText
             && (hud.holdButtonToEndGameEarlyText.enabled || (tod && (tod.votedShipToLeaveEarlyThisRound || tod.shipLeavingAlertCalled || tod.votesForShipToLeaveEarly>0)));
-        if(votePlate.gameObject.activeSelf!=canShow)votePlate.gameObject.SetActive(canShow);
-        if(!canShow){voteFill=0f;return;}
+        if(votePlate.gameObject.activeSelf!=canShow)
+        {
+            votePlate.gameObject.SetActive(canShow);
+            if(canShow)lastVoteShownReq=-1;
+        }
+        if(!canShow){voteFill=0f;lastRenderedVoteFill=-1f;return;}
 
-        int votes=tod ? Mathf.Max(0,tod.votesForShipToLeaveEarly) : 0;
-        int required=Mathf.Max(1,r.connectedPlayersAmount+1-r.livingPlayers);
+        int rawVotes=tod ? Mathf.Max(0,tod.votesForShipToLeaveEarly) : 0;
+        int fallbackRequired=Mathf.Max(1,r.connectedPlayersAmount+1-r.livingPlayers);
+        string rawVotesText=hud.holdButtonToEndGameEarlyVotesText ? hud.holdButtonToEndGameEarlyVotesText.text : null;
+        if(!string.Equals(rawVotesText,lastVoteRawText,StringComparison.Ordinal)
+            || rawVotes!=lastVoteFallbackCount || fallbackRequired!=lastVoteFallbackReq)
+        {
+            lastVoteRawText=rawVotesText;
+            lastVoteFallbackCount=rawVotes;
+            lastVoteFallbackReq=fallbackRequired;
+            cachedVoteInfo=UiCompat.ParseVoteInfo(rawVotesText,rawVotes,fallbackRequired);
+        }
+
+        bool hostOneVote=ModCompat.IsAntiCheatHostOneVote(r);
+        int votes=Mathf.Max(rawVotes,cachedVoteInfo.Votes);
+        int required=hostOneVote ? 1 : cachedVoteInfo.Required;
         bool leavingEarly=tod && tod.shipLeavingAlertCalled;
         bool voted=tod && tod.votedShipToLeaveEarlyThisRound;
         float rawFill=leavingEarly || voted
@@ -323,44 +349,161 @@ internal sealed class Panel : IDisposable
             voteFill=rawFill;
         }
 
-        if(leavingEarly)
+        bool holding=!leavingEarly && !voted && rawFill>.01f;
+        int holdPct=holding ? Mathf.Clamp(Mathf.FloorToInt(rawFill*100f),1,99) : 0;
+        string noteText=string.Empty;
+        if(!leavingEarly)
         {
-            voteAccent.color=voteBarFill.color=voteBadgeText.color=rust;
-            voteBadgeText.text="!";
-            voteTitle.text=cn?"飞船即将提前起飞":"SHIP LEAVING EARLY";
-            voteSub.text=cn?$"已触发提前返航  ·  {votes}/{required} 票":$"EARLY DEPARTURE  ·  {votes}/{required}";
-            voteSub.color=rust;
+            if(cachedVoteInfo.ExtraNote.Length>0)noteText=cachedVoteInfo.ExtraNote;
+            else if(hostOneVote && !voted)noteText=cn?"你是房主，投票直接起飞！":"Host: 1 vote triggers autopilot!";
         }
-        else if(voted)
+
+        bool stateChanged=leavingEarly!=lastVoteLeaving || voted!=lastVoteVoted || holding!=lastVoteHolding
+            || holdPct!=lastVoteHoldPct || votes!=lastVoteShownCount || required!=lastVoteShownReq
+            || hostOneVote!=lastVoteHostOne || !string.Equals(noteText,lastVoteNoteText,StringComparison.Ordinal);
+
+        if(stateChanged)
         {
-            voteAccent.color=voteBarFill.color=voteBadgeText.color=mint;
-            voteBadgeText.text="✓";
-            voteTitle.text=cn?"已投票提前返航":"VOTED TO LEAVE EARLY";
-            voteSub.text=cn?$"当前票数 {votes} / {required}  ·  等待其他阵亡队友":$"VOTES {votes} / {required}  ·  WAITING ON CREW";
-            voteSub.color=mint;
+            lastVoteLeaving=leavingEarly;
+            lastVoteVoted=voted;
+            lastVoteHolding=holding;
+            lastVoteHoldPct=holdPct;
+            lastVoteShownCount=votes;
+            lastVoteShownReq=required;
+            lastVoteHostOne=hostOneVote;
+            lastVoteNoteText=noteText;
+
+            bool showNote=noteText.Length>0;
+            if(showNote!=lastVoteExpanded)
+            {
+                lastVoteExpanded=showNote;
+                float h=showNote ? 96f : 74f;
+                votePlate.rectTransform.sizeDelta=new Vector2(368f,h);
+                voteAccent.rectTransform.sizeDelta=new Vector2(4f,h);
+                PlaceTopLeft(voteBarTrack.rectTransform,4f,h-6f,364f,5f);
+                voteNote.gameObject.SetActive(showNote);
+            }
+            if(showNote)
+            {
+                voteNote.text="★ "+noteText;
+                voteNote.color=hostOneVote ? amber : softAmber;
+            }
+
+            if(leavingEarly)
+            {
+                voteAccent.color=voteBarFill.color=voteBadgeText.color=rust;
+                voteBadgeText.text="!";
+                voteTitle.text=cn?"飞船即将提前起飞":"SHIP LEAVING EARLY";
+                voteSub.text=cn?$"已触发提前返航  ·  {votes}/{required} 票":$"EARLY DEPARTURE  ·  {votes}/{required}";
+                voteSub.color=rust;
+            }
+            else if(voted)
+            {
+                voteAccent.color=voteBarFill.color=voteBadgeText.color=mint;
+                voteBadgeText.text="✓";
+                voteTitle.text=cn?"已投票提前返航":"VOTED TO LEAVE EARLY";
+                voteSub.text=cn?$"当前票数 {votes} / {required}  ·  等待其他阵亡队友":$"VOTES {votes} / {required}  ·  WAITING ON CREW";
+                voteSub.color=mint;
+            }
+            else
+            {
+                voteBadgeText.color=amber;
+                voteBadgeText.text=cn?"右键":"RMB";
+                voteTitle.text=holding
+                    ? (cn?$"正在确认提前返航… {holdPct}%":$"HOLDING TO VOTE… {holdPct}%")
+                    : (hostOneVote
+                        ? (cn?"按住右键 · 房主一票起飞":"HOLD RMB · HOST FORCE LEAVE")
+                        : (cn?"按住右键 · 投票提前返航":"HOLD RMB · VOTE TO LEAVE"));
+                voteSub.text=hostOneVote
+                    ? (cn?"房主权限 · 长按右键立即返航":"HOST OVERRIDE · 1 VOTE TO LEAVE")
+                    : (votes>0
+                        ? (cn?$"当前票数 {votes} / {required}  ·  长按右键附议":$"VOTES {votes} / {required}  ·  HOLD RMB TO JOIN")
+                        : (cn?$"当前票数 0 / {required}  ·  长按发起投票":$"VOTES 0 / {required}  ·  HOLD TO VOTE"));
+                voteSub.color=hostOneVote ? amber : softAmber;
+            }
         }
-        else
+
+        if(!leavingEarly && !voted)
         {
-            bool holding=rawFill>.01f;
             Color stateColor=holding ? Color.Lerp(amber,mint,voteFill) : amber;
             voteAccent.color=voteBarFill.color=stateColor;
-            voteBadgeText.color=amber;
-            voteBadgeText.text=cn?"右键":"RMB";
-            voteTitle.text=holding
-                ? (cn?"正在确认提前返航...":"HOLDING TO VOTE...")
-                : (cn?"按住右键 · 投票提前返航":"HOLD RMB · VOTE TO LEAVE");
-            voteSub.text=votes>0
-                ? (cn?$"当前票数 {votes} / {required}  ·  长按右键附议":$"VOTES {votes} / {required}  ·  HOLD RMB TO JOIN")
-                : (cn?$"当前票数 0 / {required}  ·  长按发起投票":$"VOTES 0 / {required}  ·  HOLD TO VOTE");
-            voteSub.color=softAmber;
         }
-        voteBarFill.rectTransform.localScale=new Vector3(Mathf.Clamp01(voteFill),1f,1f);
+        float clampedFill=Mathf.Clamp01(voteFill);
+        if(Mathf.Abs(clampedFill-lastRenderedVoteFill)>.0005f)
+        {
+            lastRenderedVoteFill=clampedFill;
+            voteBarFill.rectTransform.localScale=new Vector3(clampedFill,1f,1f);
+        }
     }
 
-    public void Draw(StartOfRound r,PlayerControllerB local,PlayerControllerB target,bool expanded,string mode,string toggleHint)
+    static bool IsHierarchyVisible(Transform t)
+    {
+        for(Transform cur=t;cur!=null;cur=cur.parent)
+        {
+            var cg=cur.GetComponent<CanvasGroup>();
+            if(cg && cg.alpha<=.05f)return false;
+        }
+        return true;
+    }
+
+    void UpdateTargetPlatePosition()
+    {
+        float desiredTop=32f;
+        var canvasRect=(RectTransform)canvas.transform;
+        float canvasW=canvasRect.rect.width;
+        float canvasH=canvasRect.rect.height;
+
+        if(hud && hud.clockNumber && hud.clockNumber.gameObject.activeInHierarchy
+            && hud.clockNumber.enabled && !string.IsNullOrEmpty(hud.clockNumber.text)
+            && IsHierarchyVisible(hud.clockNumber.transform))
+        {
+            var clockRt=hud.clockNumber.rectTransform;
+            if(clockRt.parent is RectTransform parentRt && parentRt.rect.width<=380f && parentRt.rect.height<=220f)
+                clockRt=parentRt;
+
+            var clockCanvas=clockRt.GetComponentInParent<Canvas>();
+            Camera clockCam=clockCanvas && clockCanvas.renderMode!=RenderMode.ScreenSpaceOverlay ? clockCanvas.worldCamera : null;
+            clockRt.GetWorldCorners(clockCorners);
+
+            float minX=float.PositiveInfinity, maxX=float.NegativeInfinity;
+            float minY=float.PositiveInfinity, maxY=float.NegativeInfinity;
+            bool ok=true;
+            for(int i=0;i<4;i++)
+            {
+                Vector2 screenPt=RectTransformUtility.WorldToScreenPoint(clockCam,clockCorners[i]);
+                if(!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect,screenPt,null,out Vector2 localPt))
+                {
+                    ok=false;
+                    break;
+                }
+                if(localPt.x<minX)minX=localPt.x;
+                if(localPt.x>maxX)maxX=localPt.x;
+                if(localPt.y<minY)minY=localPt.y;
+                if(localPt.y>maxY)maxY=localPt.y;
+            }
+            if(ok)
+            {
+                float leftFromLeft=minX+canvasW*.5f;
+                float rightFromLeft=maxX+canvasW*.5f;
+                float topFromTop=canvasH*.5f-maxY;
+                float bottomFromTop=canvasH*.5f-minY;
+                bool overlapsTopLeft=rightFromLeft>20f && leftFromLeft<540f && topFromTop<220f && bottomFromTop>20f && bottomFromTop<260f;
+                desiredTop=UiCompat.ComputeTargetPlateTopY(32f,overlapsTopLeft,bottomFromTop,canvasH,106f,10f);
+            }
+        }
+
+        if(Mathf.Abs(desiredTop-appliedTargetTopY)>.5f)
+        {
+            appliedTargetTopY=desiredTop;
+            targetPlate.rectTransform.anchoredPosition=new Vector2(28f,-desiredTop);
+        }
+    }
+
+    public void Draw(StartOfRound r,PlayerControllerB local,PlayerControllerB target,bool expanded,string mode,string toggleHint,bool externalSpectate=false)
     {
         if(!watch.gameObject.activeSelf)watch.gameObject.SetActive(true);
         SuppressVanillaSpectateBoxes();
+        UpdateTargetPlatePosition();
 
         int living=0;
         deadCount=0;
@@ -415,18 +558,52 @@ internal sealed class Panel : IDisposable
             }
         }
 
-        // Top-left spectating target plate
-        targetPlate.gameObject.SetActive(target!=null);
+        // Top-left spectating target plate (supports living teammates + external spectator targets such as SpectateEnemies)
         if(target!=null)
         {
+            if(!targetPlate.gameObject.activeSelf)targetPlate.gameObject.SetActive(true);
             string uname=string.IsNullOrEmpty(target.playerUsername)?"?":target.playerUsername;
             if(targetName.text!=uname){targetName.text=uname;targetInitial.text=InitialOf(uname);}
             targetPhotoBg.color=Color.HSVToRGB((target.playerClientId * .137f) % 1f,.45f,.55f);
             targetDetail.text=cn?$"正在观战  |  存活 {living} 人":$"SPECTATING  |  {living} ALIVE";
-            targetMode.text=mode;
+            if(ModCompat.HasSpectateEnemies && hud && hud.holdButtonToEndGameEarlyText)
+            {
+                string swapTip=UiCompat.ExtractExternalControlHint(hud.holdButtonToEndGameEarlyText.text,cn);
+                int cut=swapTip.IndexOf("  ·  ",StringComparison.Ordinal);
+                if(cut>0)swapTip=swapTip.Substring(0,cut);
+                targetMode.text=swapTip.Length>0 && !string.IsNullOrEmpty(mode) ? $"{mode} · {swapTip}" : mode;
+            }
+            else
+            {
+                targetMode.text=mode;
+            }
             var face=Face(target.playerSteamId);
             targetPhoto.texture=face;targetPhoto.enabled=face!=null;
             targetPhotoBg.gameObject.SetActive(face==null);
+        }
+        else
+        {
+            string rawExt=hud && hud.spectatingPlayerText ? hud.spectatingPlayerText.text : null;
+            var ext=UiCompat.ParseExternalTarget(rawExt);
+            bool showExt=externalSpectate && ext.Valid;
+            if(targetPlate.gameObject.activeSelf!=showExt)targetPlate.gameObject.SetActive(showExt);
+            if(showExt)
+            {
+                targetSpeak=0f;
+                targetPlate.color=plateBg;
+                targetPhoto.enabled=false;
+                targetPhotoBg.gameObject.SetActive(true);
+                targetPhotoBg.color=new Color(.52f,.18f,.14f,1f);
+                if(targetName.text!=ext.Name){targetName.text=ext.Name;targetInitial.text=InitialOf(ext.Name);}
+                string detail=cn?"观察怪物":"SPECTATING ENEMY";
+                if(ext.Zoom.Length>0)detail+="  |  "+ext.Zoom;
+                if(ext.Secondary.Length>0)detail+="  ·  "+ext.Secondary;
+                targetDetail.text=detail;
+                string extHint=UiCompat.ExtractExternalControlHint(hud && hud.holdButtonToEndGameEarlyText ? hud.holdButtonToEndGameEarlyText.text : null,cn);
+                if(extHint.Length==0)extHint=cn?"E 切回队友 · 右键 手电 · 滚轮 缩放":"E Players · RMB Light · Scroll Zoom";
+                if(!string.IsNullOrEmpty(toggleHint))extHint+=cn?$" · {toggleHint} 卡片":$" · {toggleHint} Cards";
+                targetMode.text=extHint;
+            }
         }
 
         // Bottom-right living crew roster
@@ -508,7 +685,7 @@ internal sealed class Panel : IDisposable
         RestoreCanvas(ref nativeVoteText,voteTextAlpha,ref voteTextAdded,ref voteTextHidden);
         RestoreCanvas(ref nativeVoteCount,voteCountAlpha,ref voteCountAdded,ref voteCountHidden);
         RestoreCanvas(ref nativeVoteMeter,voteMeterAlpha,ref voteMeterAdded,ref voteMeterHidden);
-        voteFill=0f;
+        voteFill=0f;lastRenderedVoteFill=-1f;lastVoteShownReq=-1;
     }
 
     // --- End-of-round animated report card (full native FPS live backdrop, zero low-FPS RenderTexture blit) ---
@@ -523,7 +700,8 @@ internal sealed class Panel : IDisposable
     }
     sealed class Result
     {
-        internal string user,state,notes;
+        internal string user,state,notes,renderedNotes;
+        internal bool notesRevealed;
         internal Color tint;
         internal ulong id;
         internal int index;
@@ -710,7 +888,8 @@ internal sealed class Panel : IDisposable
             BindResultCard(v.card,-775+w*(.5f+i%columns),-285+h*(.5f+i/columns),w-12,h-11,v.user,v.id,v.state,v.tint);
             v.card.group.alpha=0;
             v.card.name.enableAutoSizing=true;v.card.name.fontSizeMin=13;v.card.name.fontSizeMax=23;
-            v.card.line.enableAutoSizing=true;v.card.line.fontSizeMin=12;v.card.line.fontSizeMax=18;
+            v.card.line.enableWordWrapping=lines<=4;
+            v.card.line.enableAutoSizing=true;v.card.line.fontSizeMin=12;v.card.line.fontSizeMax=lines<=4?16:18;
         }
         Block(sheet,520,-145,486,282,dark);
         seal=Frame(sheet,520,-145,202,202);
@@ -804,7 +983,12 @@ internal sealed class Panel : IDisposable
             var pos=c.tile.rectTransform.anchoredPosition;
             pos.y=-c.top-(1-c.group.alpha)*23;
             c.tile.rectTransform.anchoredPosition=pos;
-            if(d>.45f && c.line.text==row.state && row.notes.Length>0)c.line.text=row.state+"  /  "+row.notes;
+            if(d>.45f && row.notes.Length>0 && (!row.notesRevealed || !string.Equals(row.renderedNotes,row.notes,StringComparison.Ordinal)))
+            {
+                row.notesRevealed=true;
+                row.renderedNotes=row.notes;
+                c.line.text=row.state+"  /  "+row.notes;
+            }
         }
         float p=Shots.GradeTime(age),hit=age-7.24f;
         circle.fillAmount=Shots.Unit((age-6.47f)/.4f);

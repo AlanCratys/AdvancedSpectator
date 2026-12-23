@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 
 namespace AlanTeam.Watch;
 
-[BepInPlugin(Id,"Advanced Spectator","1.0.3")]
+[BepInPlugin(Id,"Advanced Spectator","1.0.4")]
 [BepInDependency("com.example.Advancedfeatures",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Auuueser.EnhancedSpectator",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("ALAN_TEAM.LethalChinese",BepInDependency.DependencyFlags.SoftDependency)]
@@ -30,7 +30,7 @@ public sealed class Plugin : BaseUnityPlugin
     ConfigEntry<Key> keyTrack, keyPov, keyFilm, keyNative, keyPrev, keyNext, keyCards;
     HUDManager host;
     Panel ui;
-    bool watching, hudVisible, roster=true, failed;
+    bool watching, hudVisible, roster=true, failed, lastExternalSpectate;
     float next;
     PlayerControllerB last;
 
@@ -49,11 +49,11 @@ public sealed class Plugin : BaseUnityPlugin
         darknessLift=Config.Bind("View","DarknessLift",true,"Gentle local visibility lift inside dark facilities while spectating (affects only your spectator camera, never living players).\n[中文] （仅客户端，即时生效，默认 true）观战室内黑暗区域时为本机观战镜头提供温和暗部提亮，不影响场景灯光或存活玩家。");
         darknessStrength=Config.Bind("View","DarknessLiftStrength",1.0f,new ConfigDescription("Intensity multiplier for spectator darkness lift (0 = off, 1 = balanced, 2.5 = bright).\n[中文] （仅客户端，即时生效，范围 0.0–2.5，默认 1.0）观战室内暗部提亮强度倍率；0 为关闭，1.0 为均衡氛围，2.5 为高亮度。",new AcceptableValueRange<float>(0f,2.5f)));
         indoorCutaway=Config.Bind("View","IndoorCutaway",true,
-            "Clip foreground obstructions during indoor spectator tracking, monitoring and film shots. Disable for solid camera collision.\n[中文] 仅本机观战，即时生效，默认开启。室内跟拍、监视和电影镜头平滑穿过近处遮挡，画面边缘可能出现墙体切面。关闭后使用实体避障。");
+            "Fallback occlusion cutaway when walls momentarily block the indoor spectator view during sharp turns. Disable for strict solid camera collision.\n[中文] 仅本机观战，即时生效，默认开启。室内运镜优先沿可行空间规划，仅在急转弯等瞬间被墙体挡住时作为兜底启用透视补偿；关闭后改为严格实体避障。");
         localReveal=Config.Bind("View","LocalReveal",true,
-            "Use a cropped secondary view around an obstructed spectator target. Disable for cheaper near clipping.\n[中文] 仅本机观战，需开启 IndoorCutaway。遮挡时额外渲染人物周围的小范围视图，保留外围墙面。关闭后回到近裁剪以降低开销。");
+            "Use a cropped local reveal window as the occlusion fallback when a wall momentarily blocks the target. Disable for cheaper near clipping.\n[中文] 仅本机观战，需开启 IndoorCutaway。仅在墙体瞬间遮挡目标时渲染局部透视窗作兜底补偿，视线通畅时自动关闭；关闭后改用近裁剪。");
         foregroundBlur=Config.Bind("View","ForegroundBlur",true,
-            "Soften the foreground around an occluded indoor subject while IndoorCutaway is on.\n[中文] 室内穿透开启时，对遮挡目标周围的画面做柔焦处理。仅本机观战，即时生效，默认开启。");
+            "Soften the foreground rim around an occluded indoor subject while fallback cutaway is active.\n[中文] 仅在兜底透视生效期间柔化目标周围的遮挡边缘。仅本机观战，即时生效，默认开启。");
         followResponse=Config.Bind("View","FollowResponse",1,new ConfigDescription("Camera follow responsiveness: 0 = Slow, 1 = Normal, 2 = Fast.\n[中文] （仅客户端，即时生效，0=慢 / 1=标准 / 2=快，默认 1）自定义观战镜头的跟随与转向响应速度档位。",new AcceptableValueRange<int>(0,2)));
         firstPersonFov=Config.Bind("View","FirstPersonFov",0f,new ConfigDescription("Custom field of view in F2 first-person spectating (0 = keep game default, 50–110 = custom degrees).\n[中文] （仅客户端，即时生效，范围 0–110，默认 0）F2 队友第一人称观战的自定义视野角（FOV）；0 表示沿用游戏默认视野。",new AcceptableValueRange<float>(0f,110f)));
         china=Config.Bind("View","Chinese",plugins.ContainsKey("ALAN_TEAM.LethalChinese"),"Use Chinese labels with a compatible font.\n[中文] （仅客户端，重新进房或重启生效，默认自动检测 LethalChinese）开启后界面与提示使用简体中文标签；关闭后使用英文标签。");
@@ -75,9 +75,8 @@ public sealed class Plugin : BaseUnityPlugin
             patcher.PatchAll(typeof(SpectatorChat.HearPatch));
             chat=new SpectatorChat();
             current=this;
-            RenderPipelineManager.beginCameraRendering+=rig.BeforeCamera;
-            RenderPipelineManager.endCameraRendering+=rig.AfterCamera;
-            Logger.LogInfo("Advanced Spectator 1.0.3 ready.");
+
+            Logger.LogInfo("Advanced Spectator 1.0.4 ready.");
         }
         catch(Exception e){patcher.UnpatchSelf();Logger.LogError(e);}
     }
@@ -141,12 +140,14 @@ public sealed class Plugin : BaseUnityPlugin
             if(failed && ReferenceEquals(h,host)){chat?.Tick(h,round,me,false,china.Value,chatOn.Value,chatPopup.Value);return;}
 
             // Keep Advanced-Features death spectate UI active whenever dead (including all-dead / solo autopilot takeoff),
-            // while restricting custom camera posing strictly to active spectateCamera.
+            // while restricting custom camera posing strictly to active spectateCamera and yielding to external
+            // spectator mods such as SpectateEnemies whenever they take over.
+            ModCompat.TryGetSpectateEnemiesState(out bool externalSpectate, out bool externalMenu);
             bool deadHud=me.isPlayerDead && me.isInGameOverAnimation<=0;
-            bool canPoseCamera=deadHud && !round.overrideSpectateCamera &&
+            bool canPoseCamera=deadHud && !round.overrideSpectateCamera && !externalSpectate &&
                 round.spectateCamera && round.activeCamera==round.spectateCamera;
             bool menuOpen=me.quickMenuManager && me.quickMenuManager.isMenuOpen;
-            bool busy=me.isTypingChat || menuOpen;
+            bool busy=me.isTypingChat || menuOpen || externalMenu;
             bool reporting=ui?.Reporting==true;
 
             // Always tick spectator chat while in-game (alive or dead) so the host/client social channel stays synced
@@ -160,7 +161,7 @@ public sealed class Plugin : BaseUnityPlugin
             if(!deadHud || ui?.Reporting==true)
             {
                 if(watching){rig.Leave();watching=false;}
-                if(hudVisible){ui?.Hide();hudVisible=false;last=null;next=0;}
+                if(hudVisible){ui?.Hide();hudVisible=false;last=null;lastExternalSpectate=false;next=0;}
                 ui?.Animate(busy);
                 return;
             }
@@ -177,6 +178,13 @@ public sealed class Plugin : BaseUnityPlugin
             rig.Configure(autoTrackIndoors.Value,darknessLift.Value,darknessStrength.Value,followResponse.Value,firstPersonFov.Value,indoorCutaway.Value,foregroundBlur.Value,localReveal.Value);
             if(canPoseCamera && cameras.Value && player!=null)
             {
+                if(!watching)
+                {
+                    RenderPipelineManager.beginCameraRendering-=rig.BeforeCamera;
+                    RenderPipelineManager.endCameraRendering-=rig.AfterCamera;
+                    RenderPipelineManager.beginCameraRendering+=rig.BeforeCamera;
+                    RenderPipelineManager.endCameraRendering+=rig.AfterCamera;
+                }
                 watching=true;
                 rig.Pose(round,player);
             }
@@ -196,15 +204,16 @@ public sealed class Plugin : BaseUnityPlugin
             }
 
             hudVisible=true;
-            if(Time.unscaledTime>=next || player!=last)
+            if(Time.unscaledTime>=next || player!=last || externalSpectate!=lastExternalSpectate)
             {
                 string toggleHint=bind.ToggleCards!=Key.None ? Shots.FormatKeyName(bind.ToggleCards.ToString()) : "";
                 string caption=canPoseCamera && cameras.Value
                     ? rig.Caption(CanLabelChinese(h),bind)
                     : (toggleHint.Length>0 ? (CanLabelChinese(h)?$"{toggleHint} 卡片":$"{toggleHint} Cards") : "");
-                ui.Draw(round,me,player,roster,caption,toggleHint);
+                ui.Draw(round,me,player,roster,caption,toggleHint,externalSpectate);
                 next=Time.unscaledTime+.08f;
                 last=player;
+                lastExternalSpectate=externalSpectate;
             }
             ui.TickVoice(round,me,player,Time.unscaledDeltaTime);
         }
@@ -218,7 +227,7 @@ public sealed class Plugin : BaseUnityPlugin
     }
     void Release()
     {
-        rig.Leave();watching=false;hudVisible=false;last=null;next=0;
+        rig.Leave();watching=false;hudVisible=false;last=null;lastExternalSpectate=false;next=0;
         ui?.Dispose();ui=null;
     }
     void OnDestroy()

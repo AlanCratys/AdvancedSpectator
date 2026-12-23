@@ -1,6 +1,6 @@
 {
   "name": "AdvancedSpectator",
-  "version_number": "1.0.3",
+  "version_number": "1.0.4",
   "website_url": "https://github.com/AlanCratys/AdvancedSpectator",
   "description": "Spectate with indoor tracking, fixed monitors, optional wall cutaways, first-person and 12 cinematic views. Includes crew HUD, spectator chat and round reports. 室内跟拍、定点监视、局部透视、观战群聊与返航结算。",
   "dependencies": [

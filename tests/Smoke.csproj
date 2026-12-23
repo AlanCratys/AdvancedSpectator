@@ -3,5 +3,5 @@
     <TargetFramework>net8.0</TargetFramework>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Shots.cs;../MotionAxis.cs;../ChatProtocol.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Shots.cs;../MotionAxis.cs;../ChatProtocol.cs;../UiCompat.cs" /></ItemGroup>
 </Project>

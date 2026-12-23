@@ -8,6 +8,28 @@ internal static class Shots
     internal static bool Slender(float x, float y, float z) =>
         (x < .38f ? 1 : 0) + (y < .38f ? 1 : 0) + (z < .38f ? 1 : 0) >= 2;
 
+    // A brief occluder or a single out-of-range sample should not move the camera.
+    // Losing the subject for real takes precedence over a comfortable shot length.
+    internal static bool NeedsStation(float distance, float range, float blockedFor,
+        float framingFor, float age, bool indoor, bool transitioning)
+    {
+        if (distance > range * 1.45f || distance < .55f) return true;
+        if (transitioning) return false;
+        if (blockedFor >= .48f && age >= .85f) return true;
+        return framingFor >= .45f && age >= (indoor ? 3.5f : 3f);
+    }
+
+    internal static float StationSeconds(float length) => Math.Clamp(.58f + length * .105f, .58f, 1.72f);
+    // Filter brief speed spikes without delaying hard stops at a portal.
+    internal static float RouteSpeed(float current, float requested, float dt)
+    {
+        float rate = requested < current ? 9f : 5f;
+        return current + (requested - current) * (1f - MathF.Exp(-rate * Math.Max(dt, 0f)));
+    }
+
+    internal static float PanCap(bool fixedCamera, float urgency) =>
+        (fixedCamera ? 85f : 112f) + (fixedCamera ? 35f : 53f) * Unit(urgency);
+
     internal const float ArrivalDuration = 1.55f;
     internal static float ArrivalWeight(float elapsed)
     {
@@ -127,6 +149,8 @@ internal static class Shots
 
         float dYaw=((targetYaw-curYaw+540f)%360f+360f)%360f-180f;
         float dPitch=targetPitch-curPitch;
+        if(MathF.Abs(dYaw) < .8f) dYaw = 0f;
+        if(MathF.Abs(dPitch) < 1.1f) dPitch = 0f;
         float dRoll=-curRoll;
         float alpha=1f-MathF.Exp(-safeDt/Math.Max(0.03f,response));
         float stepYaw=dYaw*alpha,stepPitch=dPitch*alpha,stepRoll=dRoll*MathF.Min(1f,alpha*1.5f);

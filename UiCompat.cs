@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using System;
+using System.Text;
+
+namespace AlanTeam.Watch;
+
+internal readonly struct VoteDisplayInfo
+{
+    internal readonly int Votes;
+    internal readonly int Required;
+    private readonly string extraNote;
+    internal readonly bool HasParsedRatio;
+
+    internal string ExtraNote => extraNote ?? string.Empty;
+
+    internal VoteDisplayInfo(int votes, int required, string extraNote, bool hasParsedRatio)
+    {
+        Votes = votes;
+        Required = required;
+        this.extraNote = extraNote ?? string.Empty;
+        HasParsedRatio = hasParsedRatio;
+    }
+}
+
+internal readonly struct ExternalTargetInfo
+{
+    private readonly string name;
+    private readonly string zoom;
+    private readonly string secondary;
+
+    internal string Name => name ?? string.Empty;
+    internal string Zoom => zoom ?? string.Empty;
+    internal string Secondary => secondary ?? string.Empty;
+    internal bool Valid => !string.IsNullOrEmpty(name);
+
+    internal ExternalTargetInfo(string name, string zoom, string secondary)
+    {
+        this.name = name ?? string.Empty;
+        this.zoom = zoom ?? string.Empty;
+        this.secondary = secondary ?? string.Empty;
+    }
+}
+
+/// <summary>
+/// Pure, zero-Unity UI compatibility helpers for third-party vote overlays (e.g. AntiCheat, QuickerVote),
+/// external spectator target mods (e.g. SpectateEnemies), and top-left clock HUD avoidance (e.g. BetterClock).
+/// </summary>
+internal static class UiCompat
+{
+    private const int MaxExtraNoteLength = 96;
+    private const int MaxHintLength = 64;
+
+    /// <summary>
+    /// Parses vanilla / modded holdButtonToEndGameEarlyVotesText into vote counts and any extra lines
+    /// appended by third-party mods such as AntiCheat's host one-vote prompt.
+    /// </summary>
+    internal static VoteDisplayInfo ParseVoteInfo(string rawVotesText, int fallbackVotes, int fallbackRequired)
+    {
+        int safeVotes = Math.Max(0, fallbackVotes);
+        int safeRequired = Math.Max(1, fallbackRequired);
+        if (string.IsNullOrWhiteSpace(rawVotesText))
+            return new VoteDisplayInfo(safeVotes, safeRequired, string.Empty, false);
+
+        int len = rawVotesText.Length;
+        int pos = 0;
+        bool parsedRatio = false;
+        int parsedVotes = safeVotes;
+        int parsedRequired = safeRequired;
+        bool firstLineProcessed = false;
+        StringBuilder extra = null;
+
+        while (pos < len)
+        {
+            int lineStart = pos;
+            while (pos < len && rawVotesText[pos] != '\n' && rawVotesText[pos] != '\r') pos++;
+            int lineEnd = pos;
+            while (pos < len && (rawVotesText[pos] == '\n' || rawVotesText[pos] == '\r')) pos++;
+
+            TrimRange(rawVotesText, ref lineStart, ref lineEnd);
+            if (lineStart >= lineEnd) continue;
+
+            if (!firstLineProcessed)
+            {
+                firstLineProcessed = true;
+                if (TryParseRatio(rawVotesText, lineStart, lineEnd, out int v, out int req))
+                {
+                    parsedVotes = Math.Max(safeVotes, v);
+                    parsedRequired = Math.Max(1, req);
+                    parsedRatio = true;
+                    continue;
+                }
+                // First line was not a "(x/y)" vote counter — preserve it as a custom mod note.
+            }
+
+            string clean = StripRichTags(rawVotesText, lineStart, lineEnd);
+            if (clean.Length == 0) continue;
+            extra ??= new StringBuilder(64);
+            if (extra.Length > 0) extra.Append(" · ");
+            extra.Append(clean);
+            if (extra.Length >= MaxExtraNoteLength) break;
+        }
+
+        string note = extra == null ? string.Empty : ClampText(extra.ToString(), MaxExtraNoteLength);
+        return new VoteDisplayInfo(parsedVotes, parsedRequired, note, parsedRatio);
+    }
+
+    /// <summary>
+    /// Parses external spectator target labels written into HUDManager.spectatingPlayerText
+    /// (for example SpectateEnemies' "(Spectating: Bracken) [1.5x]\n(Targeting: Alice)").
+    /// </summary>
+    internal static ExternalTargetInfo ParseExternalTarget(string rawSpectatingText)
+    {
+        if (string.IsNullOrWhiteSpace(rawSpectatingText))
+            return default;
+
+        string first = string.Empty;
+        string second = string.Empty;
+        int len = rawSpectatingText.Length;
+        int pos = 0;
+        while (pos < len)
+        {
+            int s = pos;
+            while (pos < len && rawSpectatingText[pos] != '\n' && rawSpectatingText[pos] != '\r') pos++;
+            int e = pos;
+            while (pos < len && (rawSpectatingText[pos] == '\n' || rawSpectatingText[pos] == '\r')) pos++;
+            TrimRange(rawSpectatingText, ref s, ref e);
+            if (s >= e) continue;
+            string clean = StripRichTags(rawSpectatingText, s, e);
+            if (clean.Length == 0) continue;
+            if (first.Length == 0) first = clean;
+            else if (second.Length == 0) second = clean;
+            else break;
+        }
+
+        if (first.Length == 0) return default;
+
+        // Extract optional trailing zoom token such as "[1.5x]".
+        string zoom = string.Empty;
+        int openBracket = first.LastIndexOf('[');
+        int closeBracket = openBracket >= 0 ? first.IndexOf(']', openBracket + 1) : -1;
+        if (openBracket >= 0 && closeBracket == first.Length - 1)
+        {
+            string inside = first.Substring(openBracket + 1, closeBracket - openBracket - 1).Trim();
+            if (inside.Length > 0 && inside.Length <= 10 && (inside[inside.Length - 1] == 'x' || inside[inside.Length - 1] == 'X'))
+            {
+                zoom = inside;
+                first = first.Substring(0, openBracket).Trim();
+            }
+        }
+
+        first = UnwrapParens(first);
+        first = StripPrefix(first, "Spectating:");
+        first = StripPrefix(first, "Spectating");
+        first = StripPrefix(first, "正在观战：");
+        first = StripPrefix(first, "正在观战:");
+        first = StripPrefix(first, "观战：");
+        first = StripPrefix(first, "观战:");
+        first = first.Trim();
+
+        if (first.Length == 0
+            || first.Equals("None", StringComparison.OrdinalIgnoreCase)
+            || first.Equals("Nobody", StringComparison.OrdinalIgnoreCase))
+            return default;
+
+        if (second.Length > 0)
+            second = UnwrapParens(second).Trim();
+
+        return new ExternalTargetInfo(ClampText(first, 48), zoom, ClampText(second, 56));
+    }
+
+    /// <summary>
+    /// Extracts compact control hints appended below vanilla early-leave prompt text
+    /// (e.g. SpectateEnemies' "Spectate Players: [E] / Flashlight : [RMB]").
+    /// </summary>
+    internal static string ExtractExternalControlHint(string rawEarlyText, bool cn)
+    {
+        if (string.IsNullOrWhiteSpace(rawEarlyText)) return string.Empty;
+        int len = rawEarlyText.Length;
+        int pos = 0;
+        bool sawVanillaLine = false;
+        StringBuilder sb = null;
+        int count = 0;
+
+        while (pos < len && count < 3)
+        {
+            int s = pos;
+            while (pos < len && rawEarlyText[pos] != '\n' && rawEarlyText[pos] != '\r') pos++;
+            int e = pos;
+            while (pos < len && (rawEarlyText[pos] == '\n' || rawEarlyText[pos] == '\r')) pos++;
+            TrimRange(rawEarlyText, ref s, ref e);
+            if (s >= e) continue;
+
+            if (!sawVanillaLine)
+            {
+                sawVanillaLine = true;
+                continue;
+            }
+
+            string clean = StripRichTags(rawEarlyText, s, e);
+            if (clean.Length == 0) continue;
+
+            // Keep short, high-value hints and localize the common SpectateEnemies lines cleanly.
+            string formatted = FormatControlHintLine(clean, cn);
+            if (formatted.Length == 0) continue;
+            sb ??= new StringBuilder(64);
+            if (sb.Length > 0) sb.Append("  ·  ");
+            sb.Append(formatted);
+            count++;
+        }
+
+        return sb == null ? string.Empty : ClampText(sb.ToString(), MaxHintLength);
+    }
+
+    /// <summary>
+    /// Computes the top-left target plate Y offset (positive downward from top edge of 1080p reference canvas)
+    /// so it never overlaps a visible top-left clock HUD such as BetterClock / LCBetterClock / GeneralImprovements.
+    /// </summary>
+    internal static float ComputeTargetPlateTopY(
+        float defaultTopOffset,
+        bool clockVisibleInTopLeft,
+        float clockBottomFromTop,
+        float canvasHeight,
+        float plateHeight,
+        float gap = 10f)
+    {
+        if (!clockVisibleInTopLeft || !float.IsFinite(clockBottomFromTop) || clockBottomFromTop <= 0f)
+            return defaultTopOffset;
+
+        float safeCanvasH = Math.Max(plateHeight + defaultTopOffset + 120f, canvasHeight);
+        float maxTop = Math.Max(defaultTopOffset, safeCanvasH - plateHeight - 160f);
+        float desired = Math.Max(defaultTopOffset, clockBottomFromTop + Math.Max(0f, gap));
+        return Math.Clamp(desired, defaultTopOffset, maxTop);
+    }
+
+    private static string FormatControlHintLine(string line, bool cn)
+    {
+        int colon = line.IndexOf(':');
+        if (colon <= 0 || colon >= line.Length - 1) return line;
+        string label = line.Substring(0, colon).Trim();
+        string key = line.Substring(colon + 1).Trim();
+        if (key.Length == 0) return string.Empty;
+        if (!cn) return $"{key} {label}";
+
+        if (label.Equals("Spectate Players", StringComparison.OrdinalIgnoreCase)) return $"{key} 切回队友";
+        if (label.Equals("Spectate Enemies", StringComparison.OrdinalIgnoreCase)) return $"{key} 观察怪物";
+        if (label.Equals("Flashlight", StringComparison.OrdinalIgnoreCase)) return $"{key} 手电";
+        if (label.Equals("Zoom Out", StringComparison.OrdinalIgnoreCase)) return $"{key} 拉远";
+        if (label.Equals("Zoom In", StringComparison.OrdinalIgnoreCase)) return $"{key} 拉近";
+        if (label.Equals("Config Menu", StringComparison.OrdinalIgnoreCase)) return $"{key} 怪表菜单";
+        return $"{key} {label}";
+    }
+
+    private static bool TryParseRatio(string s, int start, int end, out int left, out int right)
+    {
+        left = 0;
+        right = 0;
+        for (int i = start; i < end; i++)
+        {
+            if (s[i] != '/') continue;
+            int lEnd = i - 1;
+            while (lEnd >= start && s[lEnd] == ' ') lEnd--;
+            int lStart = lEnd;
+            while (lStart >= start && char.IsDigit(s[lStart])) lStart--;
+            lStart++;
+
+            int rStart = i + 1;
+            while (rStart < end && s[rStart] == ' ') rStart++;
+            int rEnd = rStart;
+            while (rEnd < end && char.IsDigit(s[rEnd])) rEnd++;
+
+            if (lStart <= lEnd && rStart < rEnd
+                && TryParseInt(s, lStart, lEnd + 1, out left)
+                && TryParseInt(s, rStart, rEnd, out right)
+                && right >= 1)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseInt(string s, int start, int end, out int value)
+    {
+        value = 0;
+        if (start >= end || end - start > 6) return false;
+        for (int i = start; i < end; i++)
+        {
+            char c = s[i];
+            if (c < '0' || c > '9') return false;
+            value = value * 10 + (c - '0');
+        }
+        return true;
+    }
+
+    private static void TrimRange(string s, ref int start, ref int end)
+    {
+        while (start < end && char.IsWhiteSpace(s[start])) start++;
+        while (end > start && char.IsWhiteSpace(s[end - 1])) end--;
+    }
+
+    private static string StripRichTags(string s, int start, int end)
+    {
+        bool hasTag = false;
+        for (int i = start; i < end; i++)
+        {
+            if (s[i] == '<') { hasTag = true; break; }
+        }
+        if (!hasTag) return s.Substring(start, end - start).Trim();
+
+        var sb = new StringBuilder(end - start);
+        bool inTag = false;
+        for (int i = start; i < end; i++)
+        {
+            char c = s[i];
+            if (c == '<') { inTag = true; continue; }
+            if (c == '>' && inTag) { inTag = false; continue; }
+            if (!inTag) sb.Append(c);
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static string UnwrapParens(string s)
+    {
+        if (s.Length >= 2 && ((s[0] == '(' && s[s.Length - 1] == ')') || (s[0] == '（' && s[s.Length - 1] == '）')))
+            return s.Substring(1, s.Length - 2).Trim();
+        return s;
+    }
+
+    private static string StripPrefix(string s, string prefix)
+    {
+        if (s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return s.Substring(prefix.Length).TrimStart();
+        return s;
+    }
+
+    private static string ClampText(string s, int maxLen) =>
+        s.Length <= maxLen ? s : s.Substring(0, maxLen - 1).TrimEnd() + "…";
+}
