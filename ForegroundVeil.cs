@@ -20,7 +20,7 @@ internal sealed class ForegroundVeil : RawImage
     internal bool PreparedThisFrame => preparedFrame == Time.frameCount;
     internal bool IsDetail(Camera camera) => camera && camera == inset;
 
-    private void CreateInset(Camera lens)
+    private void CreateInset(Camera lens, int detailW, int detailH)
     {
         var root = new GameObject("Spectator local view");
         root.SetActive(false);
@@ -29,17 +29,21 @@ internal sealed class ForegroundVeil : RawImage
         var cameraData = root.AddComponent<HDAdditionalCameraData>();
         var hd = lens.GetComponent<HDAdditionalCameraData>();
         if (hd) hd.CopyTo(cameraData);
+        ModCompat.MarkCullFactorySkipCulling(inset);
         root.SetActive(true);
-        detail = new RenderTexture(288, 360, 24, RenderTextureFormat.ARGB32)
-        {
-            name = "Spectator detail", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
-        };
+        detail = CreateDetailTexture(detailW, detailH);
         var layer = new GameObject("Spectator reveal", typeof(RectTransform));
         layer.transform.SetParent(rectTransform, false);
         reveal = layer.AddComponent<RevealImage>();
         reveal.raycastTarget = false;
         reveal.texture = detail;
     }
+
+    private static RenderTexture CreateDetailTexture(int width, int height) =>
+        new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
+        {
+            name = "Spectator detail", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
+        };
 
     private void HideInset()
     {
@@ -74,7 +78,7 @@ internal sealed class ForegroundVeil : RawImage
         canvasRenderer.SetAlpha(0f);
     }
 
-    internal void Prepare(RawImage screen, Camera lens, Vector3 focus, Vector3 feet, float amount, bool soften, bool showDetail, float obstruction)
+    internal void Prepare(RawImage screen, Camera lens, Vector3 focus, Vector3 feet, float amount, bool soften, bool showDetail, float obstruction, float bodyScale = 1f)
     {
         source = screen.texture;
         var projected = lens.WorldToViewportPoint(focus);
@@ -110,7 +114,15 @@ internal sealed class ForegroundVeil : RawImage
 
         preparedFrame = Time.frameCount;
         if (!showDetail) { HideInset(); return; }
-        if (!inset) CreateInset(lens);
+        var (detailW, detailH) = Shots.DetailTextureSize(source.width, source.height);
+        if (!inset) CreateInset(lens, detailW, detailH);
+        else if (!detail || detail.width != detailW || detail.height != detailH)
+        {
+            if (inset) inset.targetTexture = null;
+            if (detail) { detail.Release(); Destroy(detail); }
+            detail = CreateDetailTexture(detailW, detailH);
+            if (reveal) reveal.texture = detail;
+        }
         // Crop the original frustum, keeping the same optical center. Only this
         // off-screen view clips to the subject. The main feed retains its walls.
         Vector2 halfSize = radius;
@@ -122,8 +134,9 @@ internal sealed class ForegroundVeil : RawImage
         inset.useOcclusionCulling = false;
         // Keep the floor between the occluder and the player where possible.
         // Avoid exposing the void under the floor by clipping at the wall first.
-        float safeDepth = Mathf.Min(projected.z - .42f, ground.z - .52f);
-        float wall = obstruction > lens.nearClipPlane + .04f ? obstruction + .42f : safeDepth;
+        float thicknessScale = Mathf.Clamp(bodyScale, 0.45f, 1.65f);
+        float safeDepth = Mathf.Min(projected.z - .42f * thicknessScale, ground.z - .52f * thicknessScale);
+        float wall = obstruction > lens.nearClipPlane + .04f ? obstruction + .42f * thicknessScale : safeDepth;
         inset.nearClipPlane = Mathf.Max(.04f, Mathf.Min(wall, safeDepth));
         float top = inset.nearClipPlane * Mathf.Tan(lens.fieldOfView * Mathf.Deg2Rad * .5f);
         float right = top * lens.aspect;

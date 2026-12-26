@@ -6,6 +6,7 @@ using GameNetcodeStuff;
 using Steamworks;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using Object=UnityEngine.Object;
 using Avatar=Steamworks.Data.Image;
@@ -53,6 +54,19 @@ internal sealed class Panel : IDisposable
     readonly Image rosterBox;
     readonly TextMeshProUGUI rosterHeading;
     readonly List<RosterRow> rosterRows=new();
+
+    // Hold-Tab interactive spectate target picker overlay
+    readonly RectTransform pickerRoot;
+    readonly Image pickerBox;
+    readonly TextMeshProUGUI pickerTitle, pickerSub;
+    readonly List<PickerCard> pickerCards=new();
+    int pickerCount;
+    static readonly Color pickerDim=new(.012f,.015f,.020f,.44f);
+    static readonly Color pickerCardBg=new(.055f,.062f,.076f,.92f);
+    static readonly Color pickerCardHover=new(.14f,.12f,.095f,.96f);
+    static readonly Color pickerCardActive=new(.22f,.13f,.055f,.94f);
+    static readonly Color pickerCardEdge=new(.28f,.31f,.35f,.75f);
+    static readonly Color insideTint=new(.56f,.86f,.98f,1f);
 
     // Top-right styled vote-to-leave early card
     readonly Image votePlate, voteAccent, voteBadge, voteBarTrack, voteBarFill;
@@ -109,7 +123,20 @@ internal sealed class Panel : IDisposable
         Outline(rr,new Color(.96f,.55f,.20f,.55f),1f);
         rosterHeading=TextTopLeft(rosterBox.transform,10,5,240,28,17,amber);
         rosterHeading.fontStyle=FontStyles.Bold;
+        rosterHeading.enableAutoSizing=true;rosterHeading.fontSizeMin=12;rosterHeading.fontSizeMax=17;
         rosterBox.gameObject.SetActive(false);
+
+        // 3b. Hold-Tab centered interactive spectate target selector
+        pickerRoot=Stretch(canvas.transform,"TargetPickerOverlay");
+        var dim=pickerRoot.gameObject.AddComponent<Image>();
+        dim.raycastTarget=false;dim.color=pickerDim;
+        pickerBox=Block(pickerRoot,0,0,640,260,plateBg);
+        Outline(pickerBox.rectTransform,outlineAmber,1.5f);
+        pickerTitle=TextTopLeft(pickerBox.transform,22,14,380,30,22,amber);
+        pickerTitle.fontStyle=FontStyles.Bold;
+        pickerSub=TextTopLeft(pickerBox.transform,22,16,380,26,15,softText);
+        pickerSub.alignment=TextAlignmentOptions.MidlineRight;
+        pickerRoot.gameObject.SetActive(false);
 
         // 4. Top-right vote-to-leave card (mirrors top-left targetPlate)
         votePlate=new GameObject("VoteLeavePlate",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
@@ -236,15 +263,26 @@ internal sealed class Panel : IDisposable
     static float VoiceIntensity(StartOfRound round,PlayerControllerB p,PlayerControllerB local)
     {
         if(!p)return 0f;
-        var state=p.voicePlayerState;
-        if(p==local && round && round.voiceChatModule)
+        try
         {
-            var chat=round.voiceChatModule;
-            if(chat.IsMuted || string.IsNullOrEmpty(chat.LocalPlayerName))return 0f;
-            state=chat.FindPlayer(chat.LocalPlayerName);
+            var state=p.voicePlayerState;
+            if(p==local)
+            {
+                var chat=round ? round.voiceChatModule : null;
+                if(!chat || !chat.isActiveAndEnabled || chat.IsMuted || string.IsNullOrEmpty(chat.LocalPlayerName))return 0f;
+                state=chat.FindPlayer(chat.LocalPlayerName);
+            }
+            if(state==null)return 0f;
+            if(!state.IsLocalPlayer)
+            {
+                var playback=state.Playback;
+                if(playback==null || (playback is Object pbObj && !pbObj))return 0f;
+            }
+            if(!state.IsSpeaking)return 0f;
+            return Mathf.Clamp01(0.35f + state.Amplitude * 3.2f);
         }
-        if(state==null || !state.IsSpeaking)return 0f;
-        return Mathf.Clamp01(0.35f + state.Amplitude * 3.2f);
+        catch(NullReferenceException){return 0f;}
+        catch(MissingReferenceException){return 0f;}
     }
 
     sealed class DeadChip
@@ -261,6 +299,48 @@ internal sealed class Panel : IDisposable
     {
         internal Image bg, marker;
         internal TextMeshProUGUI name;
+    }
+    sealed class PickerCard
+    {
+        internal Image bg, accent, avatarBg, hoverTop, hoverBot, hoverLeft, hoverRight;
+        internal RawImage avatar;
+        internal TextMeshProUGUI initial, name, status, hotkey;
+        internal PlayerControllerB player;
+        internal ulong steamId;
+        internal float speak;
+    }
+
+    PickerCard CreatePickerCard()
+    {
+        var bg=BlockTopLeft(pickerBox.transform,"PickCard",0,0,276,58,pickerCardBg);
+        var rt=bg.rectTransform;
+        var top=MakeEdge(rt,"HTop",0,1,1,1,0,-1.5f,0,0,pickerCardEdge);
+        var bot=MakeEdge(rt,"HBot",0,0,1,0,0,0,0,1.5f,pickerCardEdge);
+        var left=MakeEdge(rt,"HLeft",0,0,0,1,0,0,1.5f,0,pickerCardEdge);
+        var right=MakeEdge(rt,"HRight",1,0,1,1,-1.5f,0,0,0,pickerCardEdge);
+        var acc=BlockTopLeft(bg.transform,"Accent",0,0,4,58,amber);
+        var abg=BlockTopLeft(bg.transform,"AvatarBg",12,9,40,40,Color.gray);
+        var ini=TextTopLeft(abg.transform,0,0,40,40,18,Color.white,true);
+        var av=TopLeft(bg.transform,"Avatar",12,9,40,40).gameObject.AddComponent<RawImage>();
+        av.raycastTarget=false;av.uvRect=new Rect(0,1,1,-1);av.enabled=false;
+        var nm=TextTopLeft(bg.transform,60,6,184,26,18,Color.white);
+        nm.fontStyle=FontStyles.Bold;
+        var st=TextTopLeft(bg.transform,60,32,206,20,13,softText);
+        var hk=TextTopLeft(bg.transform,248,6,20,20,13,new Color(.70f,.73f,.78f,.72f),true);
+        return new PickerCard{
+            bg=bg,accent=acc,avatarBg=abg,hoverTop=top,hoverBot=bot,hoverLeft=left,hoverRight=right,
+            avatar=av,initial=ini,name=nm,status=st,hotkey=hk
+        };
+    }
+
+    static Image MakeEdge(RectTransform parent,string n,float x0,float y0,float x1,float y1,float l,float b,float r,float top,Color c)
+    {
+        var img=new GameObject("Edge_"+n,typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+        img.transform.SetParent(parent,false);img.raycastTarget=false;img.color=c;
+        var rt=img.rectTransform;
+        rt.anchorMin=new Vector2(x0,y0);rt.anchorMax=new Vector2(x1,y1);
+        rt.offsetMin=new Vector2(l,b);rt.offsetMax=new Vector2(r,top);
+        return img;
     }
 
     DeadChip CreateDeadChip()
@@ -301,6 +381,23 @@ internal sealed class Panel : IDisposable
         SuppressCanvas(hud.holdButtonToEndGameEarlyMeter,ref nativeVoteMeter,ref voteMeterAlpha,ref voteMeterAdded,ref voteMeterHidden);
     }
 
+    internal static bool IsSlotDisconnected(StartOfRound r,int slotIndex,PlayerControllerB p)
+    {
+        if(!p)return true;
+        if(p.isPlayerControlled)return false;
+        var map=r ? r.ClientPlayerList : null;
+        bool hasList=map!=null && map.Count>0;
+        bool inList=false;
+        if(hasList)
+        {
+            if(map.TryGetValue(p.actualClientId,out int mapped) && mapped==slotIndex)
+                inList=true;
+            else
+                inList=map.ContainsValue(slotIndex);
+        }
+        return UiCompat.IsDisconnectedSlot(p.disconnectedMidGame,p.isPlayerControlled,hasList,inList);
+    }
+
     void UpdateVoteCard(StartOfRound r,PlayerControllerB local,float dt)
     {
         var tod=TimeOfDay.Instance;
@@ -316,7 +413,7 @@ internal sealed class Panel : IDisposable
         if(!canShow){voteFill=0f;lastRenderedVoteFill=-1f;return;}
 
         int rawVotes=tod ? Mathf.Max(0,tod.votesForShipToLeaveEarly) : 0;
-        int fallbackRequired=Mathf.Max(1,r.connectedPlayersAmount+1-r.livingPlayers);
+        int fallbackRequired=deadCount>0 ? deadCount : Mathf.Max(1,r.connectedPlayersAmount+1-r.livingPlayers);
         string rawVotesText=hud.holdButtonToEndGameEarlyVotesText ? hud.holdButtonToEndGameEarlyVotesText.text : null;
         if(!string.Equals(rawVotesText,lastVoteRawText,StringComparison.Ordinal)
             || rawVotes!=lastVoteFallbackCount || fallbackRequired!=lastVoteFallbackReq)
@@ -458,8 +555,17 @@ internal sealed class Panel : IDisposable
             && IsHierarchyVisible(hud.clockNumber.transform))
         {
             var clockRt=hud.clockNumber.rectTransform;
-            if(clockRt.parent is RectTransform parentRt && parentRt.rect.width<=380f && parentRt.rect.height<=220f)
-                clockRt=parentRt;
+            // Encompass both vanilla Box (1 level) and custom wide top-left clocks such as PikminStyledClock (ClockUI/Icon/Number, 2 levels).
+            for(int depth=0;depth<2;depth++)
+            {
+                if(clockRt.parent is RectTransform parentRt
+                    && parentRt.rect.width>10f && parentRt.rect.width<=760f
+                    && parentRt.rect.height>10f && parentRt.rect.height<=220f)
+                {
+                    clockRt=parentRt;
+                }
+                else break;
+            }
 
             var clockCanvas=clockRt.GetComponentInParent<Canvas>();
             Camera clockCam=clockCanvas && clockCanvas.renderMode!=RenderMode.ScreenSpaceOverlay ? clockCanvas.worldCamera : null;
@@ -505,14 +611,17 @@ internal sealed class Panel : IDisposable
         SuppressVanillaSpectateBoxes();
         UpdateTargetPlatePosition();
 
-        int living=0;
+        int living=0, totalDead=0;
         deadCount=0;
-        foreach(var p in r.allPlayerScripts)
+        var all=r.allPlayerScripts;
+        for(int i=0;i<all.Length;i++)
         {
-            if(!p || p.disconnectedMidGame)continue;
+            var p=all[i];
+            if(IsSlotDisconnected(r,i,p))continue;
             if(p.isPlayerDead)
             {
-                if(deadCount>=32)continue;
+                totalDead++;
+                if(deadCount>=48)continue;
                 if(deadCount==deadChips.Count)deadChips.Add(CreateDeadChip());
                 var chip=deadChips[deadCount++];
                 chip.player=p;
@@ -565,7 +674,7 @@ internal sealed class Panel : IDisposable
             string uname=string.IsNullOrEmpty(target.playerUsername)?"?":target.playerUsername;
             if(targetName.text!=uname){targetName.text=uname;targetInitial.text=InitialOf(uname);}
             targetPhotoBg.color=Color.HSVToRGB((target.playerClientId * .137f) % 1f,.45f,.55f);
-            targetDetail.text=cn?$"正在观战  |  存活 {living} 人":$"SPECTATING  |  {living} ALIVE";
+            targetDetail.text=cn?$"正在观战  |  存活 {living} · 阵亡 {totalDead}":$"SPECTATING  |  {living} ALIVE · {totalDead} DEAD";
             if(ModCompat.HasSpectateEnemies && hud && hud.holdButtonToEndGameEarlyText)
             {
                 string swapTip=UiCompat.ExtractExternalControlHint(hud.holdButtonToEndGameEarlyText.text,cn);
@@ -611,19 +720,21 @@ internal sealed class Panel : IDisposable
         rosterBox.gameObject.SetActive(showRoster);
         if(showRoster)
         {
-            int count=Mathf.Min(32,living);
-            int cols=count<=8?1:count<=16?2:count<=24?3:4;
+            int count=Mathf.Min(48,living);
+            int cols=count<=8?1:count<=16?2:count<=24?3:count<=32?4:5;
             int perCol=(count+cols-1)/cols;
             rosterBox.rectTransform.sizeDelta=new Vector2(16+cols*212,46+perCol*35);
-            string keyStr=string.IsNullOrEmpty(toggleHint)?"":$"  [{toggleHint}] "+(cn?"收起":"HIDE");
+            string keyStr=string.IsNullOrEmpty(toggleHint)?"":(cols==1
+                ? $"  [{toggleHint}] "+(cn?"长按选人":"HOLD PICK")
+                : $"  [{toggleHint}] "+(cn?"收起 · 长按选人":"HIDE · HOLD PICK"));
             rosterHeading.text=(cn?$"存活船员 ({living})":$"ALIVE ({living})")+keyStr;
-            rosterHeading.rectTransform.sizeDelta=new Vector2(Mathf.Max(200,cols*212),28);
+            rosterHeading.rectTransform.sizeDelta=new Vector2(Mathf.Max(204,cols*212-4),28);
 
             int idx=0;
-            foreach(var p in r.allPlayerScripts)
+            for(int i=0;i<all.Length && idx<count;i++)
             {
-                if(idx>=count)break;
-                if(!p || p.disconnectedMidGame || p.isPlayerDead || !p.isPlayerControlled)continue;
+                var p=all[i];
+                if(IsSlotDisconnected(r,i,p) || p.isPlayerDead || !p.isPlayerControlled)continue;
                 if(idx==rosterRows.Count)rosterRows.Add(CreateRosterRow());
                 var row=rosterRows[idx];
                 row.bg.gameObject.SetActive(true);
@@ -674,6 +785,135 @@ internal sealed class Panel : IDisposable
             bool hasFace=face!=null;
             if(targetPhoto.enabled!=hasFace){targetPhoto.enabled=hasFace;targetPhotoBg.gameObject.SetActive(!hasFace);}
         }
+    }
+
+    public bool TickPicker(
+        StartOfRound r,
+        PlayerControllerB local,
+        PlayerControllerB currentTarget,
+        Func<PlayerControllerB,bool> isInsideFacility,
+        string holdKeyLabel,
+        Mouse mouse,
+        Keyboard keys,
+        float dt,
+        out PlayerControllerB picked)
+    {
+        picked=null;
+        if(!r || r.allPlayerScripts==null)
+        {
+            HidePicker();
+            return false;
+        }
+
+        pickerCount=0;
+        var all=r.allPlayerScripts;
+        for(int i=0;i<all.Length && pickerCount<48;i++)
+        {
+            var p=all[i];
+            if(IsSlotDisconnected(r,i,p) || p.isPlayerDead || !p.isPlayerControlled)continue;
+            if(pickerCount==pickerCards.Count)pickerCards.Add(CreatePickerCard());
+            var card=pickerCards[pickerCount++];
+            card.player=p;
+            card.steamId=p.playerSteamId;
+            card.bg.gameObject.SetActive(true);
+            string u=string.IsNullOrEmpty(p.playerUsername)?"?":p.playerUsername;
+            if(card.name.text!=u){card.name.text=u;card.initial.text=InitialOf(u);}
+            card.avatarBg.color=Color.HSVToRGB((p.playerClientId * .137f) % 1f,.45f,.55f);
+            var face=Face(card.steamId);
+            if(card.avatar.texture!=face)card.avatar.texture=face;
+            bool hasFace=face!=null;
+            if(card.avatar.enabled!=hasFace){card.avatar.enabled=hasFace;card.avatarBg.gameObject.SetActive(!hasFace);}
+        }
+        for(int i=pickerCount;i<pickerCards.Count;i++)pickerCards[i].bg.gameObject.SetActive(false);
+
+        if(pickerCount==0)
+        {
+            HidePicker();
+            return false;
+        }
+
+        if(!pickerRoot.gameObject.activeSelf)pickerRoot.gameObject.SetActive(true);
+        const float cardW=276f, cardH=58f, gapX=10f, gapY=8f, padX=22f, headH=58f, padBot=20f;
+        int cols=UiCompat.PickerColumns(pickerCount);
+        int rowCount=(pickerCount+cols-1)/cols;
+        float gridW=cols*cardW+(cols-1)*gapX;
+        float boxW=Mathf.Max(520f,padX*2f+gridW);
+        float boxH=headH+rowCount*cardH+(rowCount-1)*gapY+padBot;
+        Place(pickerBox.rectTransform,0f,0f,boxW,boxH);
+
+        float titleW=Mathf.Min(360f,boxW*.48f);
+        PlaceTopLeft(pickerTitle.rectTransform,padX,14f,titleW,30f);
+        PlaceTopLeft(pickerSub.rectTransform,padX+titleW,16f,boxW-padX*2f-titleW,26f);
+        string keyTag=string.IsNullOrEmpty(holdKeyLabel)?"Tab":holdKeyLabel;
+        pickerTitle.text=cn?$"选择观战目标 ({pickerCount})":$"SELECT SPECTATE TARGET ({pickerCount})";
+        pickerSub.text=cn?$"左键点击 / 数字 1-9 切换  ·  松开 [{keyTag}] 关闭":$"Click or 1-9 to switch  ·  Release [{keyTag}] to close";
+
+        Vector2 mousePos=mouse!=null ? mouse.position.ReadValue() : new Vector2(-9999f,-9999f);
+        bool clicked=mouse!=null && mouse.leftButton.wasPressedThisFrame;
+        float startX=(boxW-gridW)*.5f;
+
+        for(int i=0;i<pickerCount;i++)
+        {
+            var card=pickerCards[i];
+            int col=i%cols, row=i/cols;
+            PlaceTopLeft(card.bg.rectTransform,startX+col*(cardW+gapX),headH+row*(cardH+gapY),cardW,cardH);
+
+            var p=card.player;
+            bool isCurrent=p==currentTarget;
+            bool hovered=mouse!=null && RectTransformUtility.RectangleContainsScreenPoint(card.bg.rectTransform,mousePos,null);
+
+            float v=VoiceIntensity(r,p,local);
+            float rate=v>card.speak ? .05f : .22f;
+            card.speak=Mathf.Lerp(card.speak,v,1f-Mathf.Exp(-dt/rate));
+            if(Mathf.Abs(card.speak-v)<.005f)card.speak=v;
+
+            Color baseBg=hovered ? pickerCardHover : (isCurrent ? pickerCardActive : pickerCardBg);
+            card.bg.color=Color.Lerp(baseBg,speakingFill,card.speak*.75f);
+            Color edgeCol=hovered ? amber : (isCurrent ? outlineAmber : pickerCardEdge);
+            card.hoverTop.color=card.hoverBot.color=card.hoverLeft.color=card.hoverRight.color=edgeCol;
+            card.accent.gameObject.SetActive(isCurrent || hovered);
+            card.accent.color=hovered ? Color.white : amber;
+            card.name.color=hovered || isCurrent ? Color.white : softText;
+
+            bool inShip=p.isInHangarShipRoom;
+            bool inside=!inShip && isInsideFacility!=null && isInsideFacility(p);
+            string loc=inShip ? (cn?"飞船内":"Ship") : (inside ? (cn?"设施内":"Inside") : (cn?"室外":"Outside"));
+            string st=isCurrent ? (cn?$"{loc}  ·  当前观战":$"{loc}  ·  WATCHING") : loc;
+            if(card.status.text!=st)card.status.text=st;
+            card.status.color=isCurrent ? amber : (inShip ? softAmber : (inside ? insideTint : softText));
+
+            bool showDigit=i<9;
+            if(card.hotkey.gameObject.activeSelf!=showDigit)card.hotkey.gameObject.SetActive(showDigit);
+            if(showDigit)
+            {
+                string d=(i+1).ToString();
+                if(card.hotkey.text!=d)card.hotkey.text=d;
+            }
+
+            if(hovered && clicked)picked=p;
+        }
+
+        if(picked==null && keys!=null)
+        {
+            int maxDigit=Mathf.Min(9,pickerCount);
+            for(int i=0;i<maxDigit;i++)
+            {
+                Key dk=(Key)((int)Key.Digit1+i);
+                if(Rig.Pressed(keys,dk))
+                {
+                    picked=pickerCards[i].player;
+                    break;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public void HidePicker()
+    {
+        if(pickerRoot && pickerRoot.gameObject.activeSelf)pickerRoot.gameObject.SetActive(false);
+        pickerCount=0;
     }
 
     public void Hide()
@@ -795,22 +1035,25 @@ internal sealed class Panel : IDisposable
         tag.photo.texture=face;tag.photo.enabled=face;
         tag.initial.enabled=!face;
     }
-    void BindResultCard(Tag t,float x,float y,float w,float h,string user,ulong id,string detail,Color edge)
+    void BindResultCard(Tag t,float x,float y,float w,float h,string user,ulong id,string detail,Color edge,int columns)
     {
         t.top=y;t.id=id;
         if(!t.tile.gameObject.activeSelf)t.tile.gameObject.SetActive(true);
         Place(t.tile.rectTransform,x,y,w,h);
         Place(t.edge.rectTransform,-w/2+2,0,4,h);
-        float a=Mathf.Min(48,h-12),left=-w/2+12+a/2;
+        float maxAvatar=columns>=4?34f:columns==3?40f:48f;
+        float a=Mathf.Max(22f,Mathf.Min(maxAvatar,h-10f));
+        float padL=columns>=4?9f:12f;
+        float left=-w/2+padL+a/2;
         Place(t.photo.rectTransform,left,0,a,a);
         Place(t.initial.rectTransform,left,0,a,a);
-        float span=w-a-32,mid=(a+10)/2;
+        float span=Mathf.Max(60f,w-a-padL-16f),mid=(padL+a-6f)*.5f;
         bool one=string.IsNullOrEmpty(detail);
-        Place(t.name.rectTransform,mid,one?0:-h*.18f,span,h*.53f);
-        Place(t.line.rectTransform,mid,h*.19f,span,h*.45f);
+        Place(t.name.rectTransform,mid,one?0:-h*.19f,span,h*.52f);
+        Place(t.line.rectTransform,mid,h*.20f,span,h*.44f);
         t.edge.color=t.line.color=edge;
-        t.name.fontSize=Mathf.Min(22,h*.40f);
-        t.line.fontSize=Mathf.Min(17,h*.30f);
+        t.name.fontSize=Mathf.Min(columns>=4?17f:columns==3?19f:22f,h*.38f);
+        t.line.fontSize=Mathf.Min(columns>=4?13f:columns==3?15f:17f,h*.29f);
         t.line.text=detail;
         if(t.name.text!=user || string.IsNullOrEmpty(t.initial.text))
         {
@@ -829,18 +1072,25 @@ internal sealed class Panel : IDisposable
         initialLevel=hud.localPlayerLevel;
         amount=scrap;Fine=false;wiped=round.allPlayersDead;
         var all=round.allPlayerScripts;
-        for(int i=0;i<all.Length && rows.Count<32;i++)
+        bool hasClientList=round.ClientPlayerList!=null && round.ClientPlayerList.Count>0;
+        var statesUi=hud && hud.statsUIElements!=null ? hud.statsUIElements.playerStates : null;
+        for(int i=0;i<all.Length && rows.Count<48;i++)
         {
             var p=all[i];
-            if(!p || p.disconnectedMidGame || (!p.isPlayerControlled && !p.isPlayerDead))continue;
+            if(!p)continue;
+            bool slotDc=IsSlotDisconnected(round,i,p);
+            bool vanillaShown=statesUi!=null && i<statesUi.Length && statesUi[i] && statesUi[i].enabled;
+            if(!UiCompat.ShouldIncludeInRoundReport(p.isPlayerControlled,p.isPlayerDead,slotDc,hasClientList,vanillaShown))continue;
             var note=stats?.allPlayerStats!=null && i<stats.allPlayerStats.Length?stats.allPlayerStats[i]:null;
             bool lost=p.isPlayerDead && (!p.deadBody || !p.deadBody.isInShip);
+            string initialNotes=note?.playerNotes!=null && note.playerNotes.Count!=0
+                ? string.Join(" · ",note.playerNotes)
+                : (note!=null && note.stepsTaken>0 ? (cn?$"步数 {note.stepsTaken}":$"{note.stepsTaken} steps") : string.Empty);
             rows.Add(new Result{
-                user=p.playerUsername,id=p.playerSteamId,index=i,
+                user=string.IsNullOrEmpty(p.playerUsername)?"?":p.playerUsername,id=p.playerSteamId,index=i,
                 state=lost?(cn?"失踪":"Missing"):p.isPlayerDead?(cn?"阵亡":"Deceased"):(cn?"生还":"Alive"),
                 tint=lost?amber:p.isPlayerDead?rust:mint,
-                notes=note?.playerNotes!=null && note.playerNotes.Count!=0?string.Join(" · ",note.playerNotes):
-                    note==null?"":(cn?$"步数 {note.stepsTaken}":$"{note.stepsTaken} steps")
+                notes=initialNotes
             });
         }
         pending=rows.Count>0;
@@ -859,6 +1109,7 @@ internal sealed class Panel : IDisposable
         SuppressCanvas(hud.endgameStatsAnimator,ref nativeStats,ref statsAlpha,ref statsAdded,ref statsHidden);
         SuppressCanvas(hud.playerLevelBoxAnimator,ref nativeLevel,ref levelAlpha,ref levelAdded,ref levelHidden);
         var r=StartOfRound.Instance;
+        if(!r){RestoreVanillaReport();return;}
         start=Time.unscaledTime;refresh=0;closing=levelAt=-1;
         sheet=Frame(canvas.transform,0,0,1920,1080);
         sheet.localScale=Vector3.one*Mathf.Min(1,((RectTransform)canvas.transform).rect.width/1800,((RectTransform)canvas.transform).rect.height/990);
@@ -877,19 +1128,30 @@ internal sealed class Panel : IDisposable
         Block(sheet,0,0,1640,884,new Color(.027f,.038f,.055f,.92f));
         Outline(Block(sheet,0,0,1640,884,Color.clear).rectTransform,new Color(.25f,.30f,.36f,.75f),1f);
         Block(sheet,-800,-373,9,70,amber);
-        Text(sheet,-258,-378,1008,80,49,Color.white).text=r.isChallengeFile?(cn?"挑战报告":"CHALLENGE"):(cn?"返航报告":"CREW REPORT");
+        int aliveTotal=0;
+        for(int i=0;i<rows.Count;i++)if(rows[i].tint==mint)aliveTotal++;
+        int deadTotal=rows.Count-aliveTotal;
+        Text(sheet,-470,-378,580,80,49,Color.white).text=r.isChallengeFile?(cn?"挑战报告":"CHALLENGE"):(cn?"返航报告":"CREW REPORT");
+        var crewStat=Text(sheet,60,-374,460,46,21,softAmber);
+        crewStat.alignment=TextAlignmentOptions.MidlineLeft;
+        crewStat.text=cn?$"共 {rows.Count} 人  ·  生还 {aliveTotal}  ·  阵亡 {deadTotal}":$"{rows.Count} CREW  ·  {aliveTotal} ALIVE  ·  {deadTotal} LOST";
         Text(sheet,520,-378,500,70,29,amber,true).text=r.currentLevel?r.currentLevel.PlanetName:"";
         Block(sheet,0,-312,1540,2,new Color(.3f,.43f,.47f));
         int columns=Shots.Columns(rows.Count),lines=(rows.Count+columns-1)/columns;
-        float w=1030f/columns,h=Mathf.Min(123,632f/lines);
+        float gapX=columns>=4?8f:12f, gapY=lines>=7?7f:11f;
+        float w=1030f/columns,h=Mathf.Min(123f,630f/lines);
         for(int i=0;i<rows.Count;i++)
         {
             var v=rows[i];v.card=MakeResultCard(sheet);
-            BindResultCard(v.card,-775+w*(.5f+i%columns),-285+h*(.5f+i/columns),w-12,h-11,v.user,v.id,v.state,v.tint);
+            BindResultCard(v.card,-775+w*(.5f+i%columns),-292+h*(.5f+i/columns),w-gapX,h-gapY,v.user,v.id,v.state,v.tint,columns);
             v.card.group.alpha=0;
-            v.card.name.enableAutoSizing=true;v.card.name.fontSizeMin=13;v.card.name.fontSizeMax=23;
-            v.card.line.enableWordWrapping=lines<=4;
-            v.card.line.enableAutoSizing=true;v.card.line.fontSizeMin=12;v.card.line.fontSizeMax=lines<=4?16:18;
+            v.card.name.enableAutoSizing=true;
+            v.card.name.fontSizeMin=columns>=4?10:columns==3?11:13;
+            v.card.name.fontSizeMax=columns>=4?18:columns==3?20:23;
+            v.card.line.enableWordWrapping=lines<=4 && columns<=2;
+            v.card.line.enableAutoSizing=true;
+            v.card.line.fontSizeMin=columns>=4?9:columns==3?10:12;
+            v.card.line.fontSizeMax=columns>=4?13:(lines<=4?16:18);
         }
         Block(sheet,520,-145,486,282,dark);
         seal=Frame(sheet,520,-145,202,202);
@@ -949,8 +1211,8 @@ internal sealed class Panel : IDisposable
                 Portrait(v.card);
                 if(data.playerNotesText!=null && v.index<data.playerNotesText.Length)
                 {
-                    string s=Read(data.playerNotesText[v.index]);
-                    if(!string.IsNullOrWhiteSpace(s))v.notes=s.Replace('\n',' ');
+                    string s=UiCompat.CleanReportNotes(Read(data.playerNotesText[v.index]));
+                    if(s.Length>0)v.notes=s;
                 }
             }
             grade.text=Read(data.gradeLetter);
@@ -961,7 +1223,8 @@ internal sealed class Panel : IDisposable
             {
                 var value=Read(data.quotaNumerator);
                 string cap=Read(data.quotaDenominator);
-                total.text=StartOfRound.Instance.isChallengeFile ? Read(data.challengeCollectedText)+" "+Read(data.challengeRankText) :
+                var r=StartOfRound.Instance;
+                total.text=r && r.isChallengeFile ? Read(data.challengeCollectedText)+" "+Read(data.challengeRankText) :
                     (value.Length==0?"$"+amount:value)+(cap.Length==0?"":" / "+cap);
             }
             if(Fine)fees.text=Read(data.penaltyAddition)+"\n"+Read(data.penaltyTotal);
@@ -1019,7 +1282,7 @@ internal sealed class Panel : IDisposable
     }
     public void Dispose()
     {
-        Hide();Discard();
+        HidePicker();Hide();Discard();
         foreach(var face in faces.Values)if(face)Object.Destroy(face);
         if(canvas)Object.Destroy(canvas.gameObject);
     }

@@ -11,6 +11,8 @@ namespace AlanTeam.Watch;
 /// Cached, zero-hot-path-reflection adapters for optional third-party mods:
 /// - AntiCheat host one-vote early departure detection (via public BepInEx ConfigEntry lookup)
 /// - SpectateEnemies mode / config menu state detection (one-time reflection cache, no-op when absent)
+/// - CullFactory off-screen reveal camera opt-out (CameraCullingOptions.SkipCulling)
+/// - FOV Adjust live first-person FOV inheritance when FirstPersonFov == 0
 /// </summary>
 internal static class ModCompat
 {
@@ -23,6 +25,16 @@ internal static class ModCompat
     private static FieldInfo seActiveField;
     private static MethodInfo seIsMenuOpenMethod;
 
+    private static bool cullFactoryChecked;
+    private static bool hasCullFactory;
+    private static Type cfCameraOptionsType;
+    private static PropertyInfo cfSkipCullingProp;
+
+    private static bool fovAdjustChecked;
+    private static bool hasFovAdjust;
+    private static FieldInfo fovAdjustLiveField;
+    private static FieldInfo fovAdjustConfigField;
+
     internal static bool HasSpectateEnemies
     {
         get
@@ -30,6 +42,64 @@ internal static class ModCompat
             EnsureSpectateEnemies();
             return hasSpectateEnemies;
         }
+    }
+
+    internal static bool HasCullFactory
+    {
+        get
+        {
+            EnsureCullFactory();
+            return hasCullFactory;
+        }
+    }
+
+    internal static void MarkCullFactorySkipCulling(Camera cam)
+    {
+        if (!cam) return;
+        EnsureCullFactory();
+        if (!hasCullFactory || cfCameraOptionsType == null || cfSkipCullingProp == null) return;
+        try
+        {
+            var comp = cam.gameObject.GetComponent(cfCameraOptionsType)
+                ?? cam.gameObject.AddComponent(cfCameraOptionsType);
+            if (comp != null)
+                cfSkipCullingProp.SetValue(comp, true);
+        }
+        catch
+        {
+            // Never fail rendering if CullFactory internal API changes.
+        }
+    }
+
+    internal static bool TryGetFovAdjustFov(out float fov)
+    {
+        fov = 0f;
+        EnsureFovAdjust();
+        if (!hasFovAdjust) return false;
+        try
+        {
+            if (fovAdjustLiveField != null)
+            {
+                float live = (float)fovAdjustLiveField.GetValue(null);
+                if (float.IsFinite(live) && live >= 45f && live <= 130f)
+                {
+                    fov = Mathf.Clamp(live, 45f, 115f);
+                    return true;
+                }
+            }
+            if (fovAdjustConfigField != null
+                && fovAdjustConfigField.GetValue(null) is ConfigEntry<float> cfg
+                && float.IsFinite(cfg.Value) && cfg.Value >= 45f && cfg.Value <= 130f)
+            {
+                fov = Mathf.Clamp(cfg.Value, 45f, 115f);
+                return true;
+            }
+        }
+        catch
+        {
+            // Ignore reflection errors from unknown FOV Adjust forks.
+        }
+        return false;
     }
 
     internal static bool IsAntiCheatHostOneVote(StartOfRound round)
@@ -102,6 +172,50 @@ internal static class ModCompat
         catch
         {
             hasSpectateEnemies = false;
+        }
+    }
+
+    private static void EnsureCullFactory()
+    {
+        if (cullFactoryChecked) return;
+        cullFactoryChecked = true;
+        try
+        {
+            if (!Chainloader.PluginInfos.TryGetValue("com.fumiko.CullFactory", out var info) || info?.Instance == null)
+                return;
+
+            var asm = info.Instance.GetType().Assembly;
+            cfCameraOptionsType = asm.GetType("CullFactory.Behaviours.API.CameraCullingOptions");
+            cfSkipCullingProp = cfCameraOptionsType?.GetProperty("SkipCulling", BindingFlags.Public | BindingFlags.Instance)
+                ?? cfCameraOptionsType?.GetProperty("skipCulling", BindingFlags.Public | BindingFlags.Instance);
+            hasCullFactory = true;
+        }
+        catch
+        {
+            hasCullFactory = false;
+        }
+    }
+
+    private static void EnsureFovAdjust()
+    {
+        if (fovAdjustChecked) return;
+        fovAdjustChecked = true;
+        try
+        {
+            if (!Chainloader.PluginInfos.TryGetValue("Rozebud.FovAdjust", out var info) || info?.Instance == null)
+                return;
+
+            var asm = info.Instance.GetType().Assembly;
+            const BindingFlags pubStat = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            var patchesType = asm.GetType("FovAdjust.PlayerControllerBPatches");
+            fovAdjustLiveField = patchesType?.GetField("newTargetFovBase", pubStat);
+            var baseType = asm.GetType("FovAdjust.FovAdjustBase");
+            fovAdjustConfigField = baseType?.GetField("configFov", pubStat);
+            hasFovAdjust = fovAdjustLiveField != null || fovAdjustConfigField != null;
+        }
+        catch
+        {
+            hasFovAdjust = false;
         }
     }
 }

@@ -10,6 +10,7 @@ namespace AlanTeam.Watch;
 public static class ChatProtocol
 {
     public const string MessageName = "EnhancedSpectator.Social.V1";
+    public const string LobbyChatKey = "AdvancedSpectator.Chat.V1";
     public const int Version = 5;
     public const int ChatMaxLength = 200;
     public const float ChatMinSeconds = 0.3f;
@@ -38,6 +39,30 @@ public static class ChatProtocol
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
         string trimmed = text.Trim();
         return trimmed.Length > ChatMaxLength ? trimmed.Substring(0, ChatMaxLength) : trimmed;
+    }
+
+    public static string EncodeLobbyChat(int sequence, string text)
+    {
+        string clean = SanitizeLine(text);
+        if (sequence <= 0 || clean.Length == 0) return string.Empty;
+        return sequence.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + clean;
+    }
+
+    public static bool TryDecodeLobbyChat(string raw, out int sequence, out string cleanText)
+    {
+        sequence = 0;
+        cleanText = string.Empty;
+        if (string.IsNullOrEmpty(raw)) return false;
+        int colon = raw.IndexOf(':');
+        if (colon <= 0 || colon >= raw.Length - 1) return false;
+        if (!int.TryParse(raw.Substring(0, colon), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int seq) || seq <= 0)
+            return false;
+        string clean = SanitizeLine(raw.Substring(colon + 1));
+        if (clean.Length == 0) return false;
+        sequence = seq;
+        cleanText = clean;
+        return true;
     }
 
     public static string NoMarkup(string text)

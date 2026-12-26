@@ -3,8 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
+using BepInEx.Bootstrap;
 using GameNetcodeStuff;
 using HarmonyLib;
+using Steamworks;
+using Steamworks.Data;
 using TMPro;
 using Unity.Collections;
 using Unity.Netcode;
@@ -13,6 +16,8 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
+using Color = UnityEngine.Color;
+using Image = UnityEngine.UI.Image;
 using Object = UnityEngine.Object;
 
 namespace AlanTeam.Watch;
@@ -49,12 +54,23 @@ internal sealed class SpectatorChat : IDisposable
     private readonly Dictionary<ulong, float> lastChatTime = new();
     private readonly Dictionary<ulong, float> lastEmoteTime = new();
 
+    // Steam lobby fallback channel when the lobby host does not run AdvancedSpectator / Enhanced-Spectator
+    private const float LobbyPollInterval = 0.25f;
+    private readonly Dictionary<ulong, int> lobbySeenSeq = new();
+    private readonly Dictionary<ulong, float> lobbyLastChatTime = new();
+    private ulong boundLobbyId;
+    private int lobbySeq;
+    private float nextLobbyPoll;
+    private float lastLocalLobbySend;
+    private float unavailableNoticeUntil;
+
     // Runtime chat state
     private bool enabled;
     private bool chinese;
     private bool panelOwnsLine;
     private bool vanillaHidden;
     private HUDManager hiddenHud;
+    private HUDManager lastHistoryHud;
     private float savedChatAlpha = 1f;
     private bool savedChatAlphaValid;
 
@@ -68,6 +84,8 @@ internal sealed class SpectatorChat : IDisposable
     private string imeComposing = string.Empty;
     private int reopenAfterFrame = -1;
     private TMP_InputField reopenField;
+    private int lastDeadSubmitFrame = -1;
+    private bool fontUpdateChecked;
 
     // Spectator overlay UI
     private ChatOverlay overlay;
@@ -77,9 +95,35 @@ internal sealed class SpectatorChat : IDisposable
         current = this;
     }
 
+    internal void EnsureFontUpdateCompat(Harmony harmony)
+    {
+        if (fontUpdateChecked || harmony == null) return;
+        fontUpdateChecked = true;
+        try
+        {
+            if (!Chainloader.PluginInfos.TryGetValue("rectorado.FontUpdate", out var info) || info?.Instance == null)
+                return;
+            var asm = info.Instance.GetType().Assembly;
+            var patchType = asm.GetType("HUDManagerPatch") ?? asm.GetType("FontUpdate.HUDManagerPatch");
+            var onSubmit = patchType != null
+                ? AccessTools.DeclaredMethod(patchType, "OnSubmitChat", new[] { typeof(string) })
+                : null;
+            if (onSubmit != null)
+            {
+                harmony.Patch(onSubmit, prefix: new HarmonyMethod(typeof(SpectatorChat), nameof(HandleFontUpdateSubmitPrefix)));
+            }
+        }
+        catch
+        {
+            // Never disrupt chat if a third-party FontUpdate fork changes internal signatures.
+        }
+    }
+
     internal bool Enabled => enabled;
     internal bool IsHost => netManager != null && netManager.IsHost;
-    internal bool Available => enabled && registered && (IsHost || welcomed);
+    internal bool HostChannelReady => enabled && registered && (IsHost || welcomed);
+    internal bool LobbyChannelReady => enabled && !HostChannelReady && TryGetSteamLobby(out _);
+    internal bool Available => HostChannelReady || LobbyChannelReady;
     internal ulong LocalClientId => netManager != null ? netManager.LocalClientId : 0UL;
 
     private static int ResolveExecuteStageValue()
@@ -123,6 +167,7 @@ internal sealed class SpectatorChat : IDisposable
         }
 
         TickNetwork();
+        PollLobbyChat();
         KeepLineOpen(hud, me);
 
         bool dead = me.isPlayerDead;
@@ -177,7 +222,9 @@ internal sealed class SpectatorChat : IDisposable
             useChinese,
             Time.unscaledDeltaTime,
             caret,
-            composing);
+            composing,
+            LobbyChannelReady,
+            Mathf.Max(0f, unavailableNoticeUntil - Time.realtimeSinceStartup));
     }
 
     private void TickNetwork()
@@ -236,6 +283,93 @@ internal sealed class SpectatorChat : IDisposable
         peers.Clear();
         lastChatTime.Clear();
         lastEmoteTime.Clear();
+        ResetLobbyChatState();
+    }
+
+    private static bool TryGetSteamLobby(out Lobby lobby)
+    {
+        lobby = default;
+        var gnm = GameNetworkManager.Instance;
+        if (gnm == null || gnm.disableSteam || !SteamClient.IsValid || !gnm.currentLobby.HasValue)
+            return false;
+        lobby = gnm.currentLobby.Value;
+        return lobby.Id.IsValid;
+    }
+
+    private void ResetLobbyChatState()
+    {
+        boundLobbyId = 0UL;
+        lobbySeq = 0;
+        nextLobbyPoll = 0f;
+        lastLocalLobbySend = 0f;
+        lobbySeenSeq.Clear();
+        lobbyLastChatTime.Clear();
+    }
+
+    private void PollLobbyChat()
+    {
+        if (!LobbyChannelReady || !TryGetSteamLobby(out Lobby lobby))
+        {
+            if (boundLobbyId != 0UL && !TryGetSteamLobby(out _))
+                ResetLobbyChatState();
+            return;
+        }
+
+        ulong lid = lobby.Id.Value;
+        if (lid != boundLobbyId)
+        {
+            ResetLobbyChatState();
+            boundLobbyId = lid;
+        }
+
+        float now = Time.realtimeSinceStartup;
+        if (now < nextLobbyPoll) return;
+        nextLobbyPoll = now + LobbyPollInterval;
+
+        ulong mySteam = SteamClient.SteamId.Value;
+        try
+        {
+            foreach (var member in lobby.Members)
+            {
+                ulong sid = member.Id.Value;
+                if (sid == 0UL || sid == mySteam) continue;
+
+                string raw = lobby.GetMemberData(member, ChatProtocol.LobbyChatKey);
+                bool valid = ChatProtocol.TryDecodeLobbyChat(raw, out int seq, out string clean);
+                if (!lobbySeenSeq.TryGetValue(sid, out int prevSeq))
+                {
+                    // Record baseline on first sight so joining a lobby never replays historical chat lines.
+                    lobbySeenSeq[sid] = valid ? seq : 0;
+                    continue;
+                }
+
+                if (!valid)
+                {
+                    // Member cleared data (e.g., left and rejoined the same Steam lobby); reset baseline to 0.
+                    lobbySeenSeq[sid] = 0;
+                    continue;
+                }
+
+                if (seq == prevSeq) continue;
+                lobbySeenSeq[sid] = seq;
+
+                if (lobbyLastChatTime.TryGetValue(sid, out float prevTime) && now - prevTime < ChatProtocol.ChatMinSeconds)
+                    continue;
+                lobbyLastChatTime[sid] = now;
+
+                string displayName = ResolveSteamPlayerName(sid, member.Name);
+                ShowGroupMessageByName(displayName, clean);
+            }
+        }
+        catch
+        {
+            // Ignore transient Steam lobby query exceptions.
+        }
+    }
+
+    private void NotifyUnavailable()
+    {
+        unavailableNoticeUntil = Time.realtimeSinceStartup + 3.5f;
     }
 
     private void OnClientDisconnected(ulong clientId)
@@ -341,17 +475,53 @@ internal sealed class SpectatorChat : IDisposable
             return false;
         }
 
-        if (IsHost)
+        if (HostChannelReady)
         {
-            AcceptChatOnHost(LocalClientId, clean);
-        }
-        else
-        {
-            ShowGroupMessage(LocalClientId, clean);
-            SendPacket(NetworkManager.ServerClientId, ChatProtocol.Kind.ChatRequest, w => w.WriteValueSafe(clean));
+            if (IsHost)
+            {
+                AcceptChatOnHost(LocalClientId, clean);
+            }
+            else
+            {
+                ShowGroupMessage(LocalClientId, clean);
+                SendPacket(NetworkManager.ServerClientId, ChatProtocol.Kind.ChatRequest, w => w.WriteValueSafe(clean));
+            }
+            return true;
         }
 
-        return true;
+        if (LobbyChannelReady && TryGetSteamLobby(out Lobby lobby))
+        {
+            float now = Time.realtimeSinceStartup;
+            if (now - lastLocalLobbySend < ChatProtocol.ChatMinSeconds)
+            {
+                return false;
+            }
+            lastLocalLobbySend = now;
+
+            ulong lid = lobby.Id.Value;
+            if (lid != boundLobbyId)
+            {
+                ResetLobbyChatState();
+                boundLobbyId = lid;
+            }
+
+            string payload = ChatProtocol.EncodeLobbyChat(++lobbySeq, clean);
+            if (payload.Length == 0) return false;
+            try
+            {
+                lobby.SetMemberData(ChatProtocol.LobbyChatKey, payload);
+            }
+            catch
+            {
+                return false;
+            }
+
+            string localName = ResolveLocalPlayerName();
+            ShowGroupMessageByName(localName, clean);
+            return true;
+        }
+
+        return false;
     }
 
     private void AcceptChatOnHost(ulong originClientId, string rawText)
@@ -447,7 +617,39 @@ internal sealed class SpectatorChat : IDisposable
         return $"Player #{clientId}";
     }
 
+    private static string ResolveLocalPlayerName()
+    {
+        var round = StartOfRound.Instance;
+        var local = round != null ? round.localPlayerController : null;
+        if (local != null && !string.IsNullOrWhiteSpace(local.playerUsername))
+            return local.playerUsername;
+        if (SteamClient.IsValid && !string.IsNullOrWhiteSpace(SteamClient.Name))
+            return SteamClient.Name;
+        return "Player";
+    }
+
+    private static string ResolveSteamPlayerName(ulong steamId, string fallbackSteamName)
+    {
+        var round = StartOfRound.Instance;
+        if (round != null && round.allPlayerScripts != null)
+        {
+            foreach (var p in round.allPlayerScripts)
+            {
+                if (p != null && p.playerSteamId == steamId && !string.IsNullOrWhiteSpace(p.playerUsername))
+                {
+                    return p.playerUsername;
+                }
+            }
+        }
+        return !string.IsNullOrWhiteSpace(fallbackSteamName) ? fallbackSteamName : $"Player #{steamId % 10000UL}";
+    }
+
     private void ShowGroupMessage(ulong senderClientId, string text)
+    {
+        ShowGroupMessageByName(ResolvePlayerName(senderClientId), text);
+    }
+
+    private void ShowGroupMessageByName(string senderName, string text)
     {
         var hud = HUDManager.Instance;
         if (hud == null || AddChatMessageMethod == null)
@@ -455,12 +657,18 @@ internal sealed class SpectatorChat : IDisposable
             return;
         }
 
-        string senderLabel = ChatProtocol.FormatSender(ResolvePlayerName(senderClientId), chinese);
+        string senderLabel = ChatProtocol.FormatSender(senderName, chinese);
         AddChatMessageMethod.Invoke(hud, new object[] { ChatProtocol.NoMarkup(text), senderLabel, -1, false });
     }
 
     private int ReadHistory(HUDManager hud, List<string> copy, int hadVersion)
     {
+        if (!ReferenceEquals(hud, lastHistoryHud))
+        {
+            lastHistoryHud = hud;
+            historyCount = -1;
+            historyLast = null;
+        }
         var history = hud.ChatMessageHistory;
         if (history == null)
         {
@@ -637,6 +845,63 @@ internal sealed class SpectatorChat : IDisposable
 
     // ---- Harmony patch handlers ----
 
+    private void FinishDeadSubmit(HUDManager hud, PlayerControllerB player, string text)
+    {
+        bool nonEmpty = text.Trim().Length > 0;
+        if (nonEmpty)
+        {
+            SendChat(text);
+        }
+
+        if (nonEmpty && panelOwnsLine && hud.chatTextField != null)
+        {
+            hud.chatTextField.text = string.Empty;
+            imeComposing = string.Empty;
+            QueueLineReopen(hud.chatTextField);
+        }
+        else
+        {
+            CloseInput(hud, player);
+        }
+    }
+
+    internal static bool HandleFontUpdateSubmitPrefix(string __0)
+    {
+        if (current == null || !current.Enabled)
+        {
+            return true;
+        }
+
+        var player = GameNetworkManager.Instance != null ? GameNetworkManager.Instance.localPlayerController : null;
+        var hud = HUDManager.Instance;
+        if (player == null || hud == null || !player.isPlayerDead)
+        {
+            return true;
+        }
+
+        string text = __0 ?? string.Empty;
+        if (ChatProtocol.IsSlashCommand(text))
+        {
+            return true;
+        }
+
+        if (current.lastDeadSubmitFrame == Time.frameCount)
+        {
+            return false;
+        }
+
+        current.lastDeadSubmitFrame = Time.frameCount;
+        if (!current.Available)
+        {
+            current.CloseInput(hud, player);
+            current.NotifyUnavailable();
+            return false;
+        }
+
+        current.FinishDeadSubmit(hud, player, text);
+        return false;
+    }
+
     internal static bool HandleSubmitPrefix(HUDManager hud, InputAction.CallbackContext context, bool runOriginal, out bool hadLine)
     {
         hadLine = context.performed && hud != null && hud.chatTextField != null &&
@@ -654,23 +919,13 @@ internal sealed class SpectatorChat : IDisposable
             return true;
         }
 
-        bool nonEmpty = text.Trim().Length > 0;
-        if (nonEmpty)
+        if (current.lastDeadSubmitFrame == Time.frameCount)
         {
-            current.SendChat(text);
+            return false;
         }
 
-        if (nonEmpty && current.panelOwnsLine)
-        {
-            hud.chatTextField.text = string.Empty;
-            current.imeComposing = string.Empty;
-            current.QueueLineReopen(hud.chatTextField);
-        }
-        else
-        {
-            current.CloseInput(hud, player);
-        }
-
+        current.lastDeadSubmitFrame = Time.frameCount;
+        current.FinishDeadSubmit(hud, player, text);
         return false;
     }
 
@@ -700,7 +955,7 @@ internal sealed class SpectatorChat : IDisposable
 
     internal static void HandleEnableChatPostfix(InputAction.CallbackContext context, bool runOriginal)
     {
-        if (!runOriginal || !context.performed || current == null || !current.Available)
+        if (!runOriginal || !context.performed || current == null || !current.Enabled)
         {
             return;
         }
@@ -709,6 +964,12 @@ internal sealed class SpectatorChat : IDisposable
         var hud = HUDManager.Instance;
         if (player == null || hud == null || hud.chatTextField == null || !player.isPlayerDead || player.isTypingChat || MenuBlocksChat(player))
         {
+            return;
+        }
+
+        if (!current.Available)
+        {
+            current.NotifyUnavailable();
             return;
         }
 
@@ -883,12 +1144,14 @@ internal sealed class SpectatorChat : IDisposable
         private List<string> history;
         private bool typing;
         private bool useChinese = true;
+        private bool viaLobby;
         private bool logDirty = true;
         private string inputText = string.Empty;
         private string composingText = string.Empty;
         private int version = -1;
         private int caretIndex = -1;
         private float popupRemaining;
+        private float noticeRemaining;
         private float caretTimer;
         private float lineOpen;
         private float lastLogWidth = -1f;
@@ -980,7 +1243,9 @@ internal sealed class SpectatorChat : IDisposable
             bool cn,
             float dt,
             int caret,
-            string composing)
+            string composing,
+            bool usingLobbyFallback,
+            float unavailableNoticeSeconds)
         {
             if (historyVer != version)
             {
@@ -998,7 +1263,7 @@ internal sealed class SpectatorChat : IDisposable
                 popupRemaining = 0f;
             }
 
-            if (isTyping != typing || cn != useChinese)
+            if (isTyping != typing || cn != useChinese || usingLobbyFallback != viaLobby)
             {
                 logDirty = true;
             }
@@ -1013,6 +1278,8 @@ internal sealed class SpectatorChat : IDisposable
             typing = isTyping && shown;
             history = messageHistory;
             useChinese = cn;
+            viaLobby = usingLobbyFallback;
+            noticeRemaining = unavailableNoticeSeconds;
 
             if (!shown)
             {
@@ -1026,7 +1293,7 @@ internal sealed class SpectatorChat : IDisposable
             }
 
             popupRemaining = Mathf.Max(0f, popupRemaining - dt);
-            bool wanted = typing || popupRemaining > 0f;
+            bool wanted = typing || popupRemaining > 0f || noticeRemaining > 0f;
 
             if (group.alpha <= 0f)
             {
@@ -1090,9 +1357,16 @@ internal sealed class SpectatorChat : IDisposable
                 edges[i].color = edgeColor;
             }
 
-            string heading = easedLine > 0.5f
-                ? (useChinese ? "观战聊天 · 回车发送 · ESC 取消" : "Spectator Chat · Enter sends · Esc cancels")
-                : (useChinese ? "观战聊天" : "Spectator Chat");
+            string heading = noticeRemaining > 0f && !typing
+                ? (useChinese ? "观战聊天不可用 · 局域网房主未装观战模组" : "Spectator Chat unavailable · LAN host lacks mod")
+                : easedLine > 0.5f
+                    ? (viaLobby
+                        ? (useChinese ? "观战聊天 (大厅互通) · 回车发送 · ESC 取消" : "Spectator Chat (Lobby) · Enter sends · Esc cancels")
+                        : (useChinese ? "观战聊天 · 回车发送 · ESC 取消" : "Spectator Chat · Enter sends · Esc cancels"))
+                    : (viaLobby
+                        ? (useChinese ? "观战聊天 (大厅互通)" : "Spectator Chat (Lobby)")
+                        : (useChinese ? "观战聊天" : "Spectator Chat"));
+            title.color = noticeRemaining > 0f && !typing ? new Color(1f, 0.64f, 0.26f, 1f) : Muted;
             if (title.text != heading)
             {
                 title.text = heading;

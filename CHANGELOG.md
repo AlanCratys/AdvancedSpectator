@@ -1,3 +1,25 @@
+# 1.0.5
+
+## 中文
+
+- **室内 F1 跟拍重构与零过冲云台**：改用足迹纯追踪与零过冲临界阻尼云台，紧致死区过滤细微晃动、停步自然归中且急停折返不甩头；楼梯间与矿井主动绕开护栏和铁丝网、不钻入金属格栅下方，鼠标临时微调视角抗手抖且松手约 `0.75s` 平滑回正。
+- **F1 定点监视与室外航拍预判升级**：沿行进走廊及前方连通房间提前预判落位，采用近距滑移、跨房远距利落切镜与飞船四角防贴脸池，大幅提升监控稳定度与视野时长。
+- **新增“长按 Tab 观战选人面板”**：短按 `Tab` 维持原存活名单折叠/展开；长按 `Tab` 弹出多列自适应存活船员选人面板，支持鼠标左键点选或数字键 `1–9` 一键直切观战目标，大房找人无需逐个左键轮询。
+- **48 人大房返航结算与稳定性修复**：结算与观战名单支持最多 `48` 人（自适应多列布局、全员计数摘要、自动清理孤立空评语标题）；修复断线退房导致跨房结算画面消失的 Dissonance 空引用竞态、修复复用槽位阵亡后观战人数与名单不一致，以及远端队友 `isInsideFactory` 漏同步导致的室内全黑问题。
+- **无模组房主观战聊天互通**：保留与 `Enhanced Spectator` 的房主主通道兼容；当房主未安装观战模组时，在 Steam 联机房自动切换至 Steam 大厅互通兜底通道（局域网无房主模组时给出清晰提示），让已装本模组的队友仍可实时观战聊天。
+- **转场、载具、电梯与 F2 第一人称打磨**：飞船起飞自动回归原版视角；消除切区转场 360° 原地打转、飞船舱内硬切、泰坦纵轴高速锯齿与陡坡天顶翻转；矿井电梯升级为 4 上角动态择优；重做公司巡洋舰驾驶/飞车追拍并修复远端上车识别；优化 `F2` 进出过渡、远端转头平滑与头饰隐藏。
+- **局部透视清晰度与跨模组软兼容**：局部透视窗（`LocalReveal`）升级为半分辨率同比例清晰度（上限 `1280×720`）；新增 `CullFactory`、`HostRandomSize` 体型自适应、`FOV Adjust` F2 实时视野、`OpenBodyCams` 最小侵入隐藏、`FontUpdate` 观战回车软桥接与宽幅左上时钟（如 `PikminStyledClock`）避让。
+
+## English
+
+- **Reworked indoor F1 tracking & zero-overshoot gimbal**: Switched to footprint pure-pursuit with a strictly monotonic critically-damped gimbal—calmer micro-sway, clean idle recentering without overshoot on hard stops, handrail/mineshaft fence avoidance, and tremor-filtered mouse look that recenters smoothly after ~`0.75s`.
+- **Predictive F1 fixed-monitor & outdoor aerial v2**: Deploys ahead along corridors and downstream connected rooms with smooth same-room glides, crisp cross-room CCTV cuts, and dedicated anti-close ship corner pools.
+- **Hold-Tab interactive spectator target picker**: Short-pressing `Tab` keeps the living-roster toggle; holding `Tab` opens a centered multi-column crew selector (LMB click or `1–9` hotkeys) for quick switching in large lobbies.
+- **48-player round reports & stability fixes**: Expands crew HUD and round reports up to `48` players (multi-column layout, crew summary header, stripped bare empty note headers); fixes missing round reports after prior-lobby Dissonance teardown NRE, dead/spectator count mismatches on reused slots, and missing indoor fill light when remote `isInsideFactory` desyncs.
+- **Hostless Steam Lobby spectator chat fallback**: Keeps full `Enhanced Spectator` host channel compatibility and automatically falls back to a Steam Lobby member-data channel when the host has no spectator mod installed (with an explicit notice in LAN-only non-mod lobbies).
+- **Transitions, Cruiser, elevator & F2 POV polish**: Restores vanilla camera on ship takeoff; eliminates mid-blend 360° spin windup, ship cabin hard snaps, vertical drop sawtooth, and steep-slope zenith flips; upgrades Mineshaft elevator framing to dynamic 4-corner selection; reworks Cruiser driving/flying chase detection; polishes `F2` blend transitions and remote yaw smoothing.
+- **Sharper LocalReveal & soft mod interoperability**: Upgrades `LocalReveal` to half-resolution aspect-matched detail (capped at `1280×720`); adds zero-hard-dependency compatibility for `CullFactory`, player-scale mods (e.g. `HostRandomSize`), live `FOV Adjust` inheritance in `F2`, `OpenBodyCams` hide-state preservation, `FontUpdate` dead-chat submission, and wide top-left clocks (e.g. `PikminStyledClock`).
+
 # 1.0.4
 
 ## 中文

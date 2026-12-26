@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 
 namespace AlanTeam.Watch;
 
-[BepInPlugin(Id,"Advanced Spectator","1.0.4")]
+[BepInPlugin(Id,"Advanced Spectator","1.0.5")]
 [BepInDependency("com.example.Advancedfeatures",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Auuueser.EnhancedSpectator",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("ALAN_TEAM.LethalChinese",BepInDependency.DependencyFlags.SoftDependency)]
@@ -30,7 +30,10 @@ public sealed class Plugin : BaseUnityPlugin
     ConfigEntry<Key> keyTrack, keyPov, keyFilm, keyNative, keyPrev, keyNext, keyCards;
     HUDManager host;
     Panel ui;
-    bool watching, hudVisible, roster=true, failed, lastExternalSpectate;
+    bool watching, hudVisible, roster=true, failed, lastExternalSpectate, pickerOpen, cursorUnlockedByPicker;
+    CursorLockMode savedCursorLock=CursorLockMode.Locked;
+    bool savedCursorVisible;
+    UiCompat.HoldToggleState tabHoldState;
     float next;
     PlayerControllerB last;
 
@@ -55,7 +58,7 @@ public sealed class Plugin : BaseUnityPlugin
         foregroundBlur=Config.Bind("View","ForegroundBlur",true,
             "Soften the foreground rim around an occluded indoor subject while fallback cutaway is active.\n[中文] 仅在兜底透视生效期间柔化目标周围的遮挡边缘。仅本机观战，即时生效，默认开启。");
         followResponse=Config.Bind("View","FollowResponse",1,new ConfigDescription("Camera follow responsiveness: 0 = Slow, 1 = Normal, 2 = Fast.\n[中文] （仅客户端，即时生效，0=慢 / 1=标准 / 2=快，默认 1）自定义观战镜头的跟随与转向响应速度档位。",new AcceptableValueRange<int>(0,2)));
-        firstPersonFov=Config.Bind("View","FirstPersonFov",0f,new ConfigDescription("Custom field of view in F2 first-person spectating (0 = keep game default, 50–110 = custom degrees).\n[中文] （仅客户端，即时生效，范围 0–110，默认 0）F2 队友第一人称观战的自定义视野角（FOV）；0 表示沿用游戏默认视野。",new AcceptableValueRange<float>(0f,110f)));
+        firstPersonFov=Config.Bind("View","FirstPersonFov",0f,new ConfigDescription("Custom field of view in F2 first-person spectating (0 = auto: inherits FOV Adjust if installed, otherwise game default; 50–110 = custom degrees).\n[中文] （仅客户端，即时生效，范围 0–110，默认 0）F2 队友第一人称观战的自定义视野角（FOV）；0 表示自动（装有 FOV Adjust 时实时继承其设定值，否则沿用游戏默认视野）。",new AcceptableValueRange<float>(0f,110f)));
         china=Config.Bind("View","Chinese",plugins.ContainsKey("ALAN_TEAM.LethalChinese"),"Use Chinese labels with a compatible font.\n[中文] （仅客户端，重新进房或重启生效，默认自动检测 LethalChinese）开启后界面与提示使用简体中文标签；关闭后使用英文标签。");
         pictures=Config.Bind("View","SteamAvatars",true,"Fetch small profile pictures.\n[中文] （仅客户端，重新进房或重启生效，默认 true）开启后在观战卡片与结算面板加载玩家 Steam 头像；关闭后不拉取头像。");
         chatOn=Config.Bind("Chat","Enable",true,"Enable spectator chat group (protocol-compatible with Enhanced-Spectator v5).\n[中文] （仅客户端，即时生效，默认 true）开启后启用死亡观战专属文字频道（与 Enhanced-Spectator v5 协议互通）；关闭后停用观战频道。");
@@ -66,7 +69,7 @@ public sealed class Plugin : BaseUnityPlugin
         keyNative=Config.Bind("Keys","VanillaCamera",Key.F4,"Restore vanilla spectator camera (None to disable).\n[中文] （仅客户端，即时生效，默认 F4）恢复游戏原版观战镜头的快捷键（设为 None 禁用）。");
         keyPrev=Config.Bind("Keys","PreviousStyle",Key.Z,"Cycle to previous tracking / cinematic style (None to disable).\n[中文] （仅客户端，即时生效，默认 Z）切换到上一个跟拍/电影运镜风格的快捷键（设为 None 禁用）。");
         keyNext=Config.Bind("Keys","NextStyle",Key.X,"Cycle to next tracking / cinematic style (None to disable).\n[中文] （仅客户端，即时生效，默认 X）切换到下一个跟拍/电影运镜风格的快捷键（设为 None 禁用）。");
-        keyCards=Config.Bind("Keys","ToggleCrewCards",Key.Tab,"Toggle living crew cards panel (None to disable).\n[中文] （仅客户端，即时生效，默认 Tab）展开或折叠右下角存活船员卡片列表的快捷键（设为 None 禁用）。");
+        keyCards=Config.Bind("Keys","ToggleCrewCards",Key.Tab,"Short press: toggle living crew cards panel. Hold: open cursor player selector to pick a spectate target (None to disable).\n[中文] （仅客户端，即时生效，默认 Tab）短按展开或折叠右下角存活船员卡片列表；长按呼出观战选人面板，可用鼠标点击或数字 1-9 直接切换观战目标（设为 None 禁用）。");
         try
         {
             patcher.PatchAll(typeof(Events));
@@ -76,7 +79,7 @@ public sealed class Plugin : BaseUnityPlugin
             chat=new SpectatorChat();
             current=this;
 
-            Logger.LogInfo("Advanced Spectator 1.0.4 ready.");
+            Logger.LogInfo("Advanced Spectator 1.0.5-beta.20261226.4 ready.");
         }
         catch(Exception e){patcher.UnpatchSelf();Logger.LogError(e);}
     }
@@ -86,7 +89,8 @@ public sealed class Plugin : BaseUnityPlugin
         [HarmonyPostfix,HarmonyPatch(typeof(HUDManager),"FillEndGameStats")]
         static void Stats(HUDManager __instance,EndOfGameStats stats,int scrapCollected)
         {
-            if(!current || current.failed || !current.reportOn.Value)return;
+            if(!current || !current.reportOn.Value)return;
+            if(UiCompat.IsFailureLatchedForHost(current.failed,ReferenceEquals(__instance,current.host)))return;
             try
             {
                 current.Attach(__instance);
@@ -98,7 +102,7 @@ public sealed class Plugin : BaseUnityPlugin
         static void Cue(Animator __instance,string __0)
         {
             if(__0!="displayStats" && __0!="displayStatsChallenge")return;
-            if(!current || current.ui==null || !current.host || current.host.endgameStatsAnimator!=__instance)return;
+            if(!current || current.failed || current.ui==null || !current.host || current.host.endgameStatsAnimator!=__instance)return;
             try{current.ui.Open();}
             catch(Exception e){current.Fail(e);}
         }
@@ -108,6 +112,12 @@ public sealed class Plugin : BaseUnityPlugin
         static void Close(){if(current)current.ui?.Close();}
         [HarmonyPostfix,HarmonyPatch(typeof(HUDManager),"HideHUD")]
         static void Unhide(bool hide){if(!hide && current)current.ui?.Close();}
+        [HarmonyPrefix,HarmonyPatch(typeof(PlayerControllerB),"ActivateItem_performed")]
+        static bool BlockPickerClick(PlayerControllerB __instance)
+        {
+            if(!current || !current.pickerOpen)return true;
+            return !__instance || !__instance.isPlayerDead;
+        }
     }
     bool CanLabelChinese(HUDManager hud)
     {
@@ -136,22 +146,40 @@ public sealed class Plugin : BaseUnityPlugin
             var h=HUDManager.Instance;
             var round=StartOfRound.Instance;
             var me=round ? round.localPlayerController : null;
-            if(!h || !me){chat?.Tick(null,null,null,false,china.Value,chatOn.Value,chatPopup.Value);if(ui!=null || watching || hudVisible)Release();return;}
-            if(failed && ReferenceEquals(h,host)){chat?.Tick(h,round,me,false,china.Value,chatOn.Value,chatPopup.Value);return;}
+            if(!h || !me)
+            {
+                chat?.Tick(null,null,null,false,china.Value,chatOn.Value,chatPopup.Value);
+                if(ui!=null || watching || hudVisible)Release();
+                if(!h && host!=null){host=null;failed=false;}
+                return;
+            }
+            if(!ReferenceEquals(h,host))
+            {
+                Release();
+                host=h;
+                failed=false;
+            }
+            if(UiCompat.IsFailureLatchedForHost(failed,ReferenceEquals(h,host)))
+            {
+                chat?.Tick(h,round,me,false,china.Value,chatOn.Value,chatPopup.Value);
+                return;
+            }
 
             // Keep Advanced-Features death spectate UI active whenever dead (including all-dead / solo autopilot takeoff),
-            // while restricting custom camera posing strictly to active spectateCamera and yielding to external
-            // spectator mods such as SpectateEnemies whenever they take over.
+            // while restricting custom camera posing strictly to active spectateCamera, yielding to vanilla on ship takeoff
+            // (shipIsLeaving) and yielding to external spectator mods such as SpectateEnemies whenever they take over.
             ModCompat.TryGetSpectateEnemiesState(out bool externalSpectate, out bool externalMenu);
             bool deadHud=me.isPlayerDead && me.isInGameOverAnimation<=0;
-            bool canPoseCamera=deadHud && !round.overrideSpectateCamera && !externalSpectate &&
-                round.spectateCamera && round.activeCamera==round.spectateCamera;
+            bool canPoseCamera=Shots.AllowCustomSpectateCamera(
+                deadHud,round.overrideSpectateCamera,round.shipIsLeaving,externalSpectate,
+                round.spectateCamera,round.activeCamera==round.spectateCamera);
             bool menuOpen=me.quickMenuManager && me.quickMenuManager.isMenuOpen;
             bool busy=me.isTypingChat || menuOpen || externalMenu;
             bool reporting=ui?.Reporting==true;
 
             // Always tick spectator chat while in-game (alive or dead) so the host/client social channel stays synced
             // and both AdvancedSpectator and Enhanced-Spectator peers can exchange spectator chat messages.
+            chat?.EnsureFontUpdateCompat(patcher);
             chat?.Tick(h,round,me,deadHud && !menuOpen && !reporting,china.Value,chatOn.Value,chatPopup.Value);
 
             if(!deadHud && ui==null)return;
@@ -160,6 +188,8 @@ public sealed class Plugin : BaseUnityPlugin
 
             if(!deadHud || ui?.Reporting==true)
             {
+                tabHoldState=default;
+                ClosePicker(!menuOpen && !externalMenu && !me.inSpecialMenu);
                 if(watching){rig.Leave();watching=false;}
                 if(hudVisible){ui?.Hide();hudVisible=false;last=null;lastExternalSpectate=false;next=0;}
                 ui?.Animate(busy);
@@ -168,10 +198,56 @@ public sealed class Plugin : BaseUnityPlugin
 
             var bind=new KeyMap(keyTrack.Value,keyPov.Value,keyFilm.Value,keyNative.Value,keyPrev.Value,keyNext.Value,keyCards.Value);
             var keys=Keyboard.current;
-            if(!busy && keys!=null && Application.isFocused)
+            var mouse=Mouse.current;
+            bool canOpenPicker=!busy && !reporting && Application.isFocused
+                && !round.overrideSpectateCamera && !round.shipIsLeaving && !externalSpectate
+                && HasLivingCrewmate(round,me);
+
+            if(keys!=null && Application.isFocused && !busy)
             {
-                if(canPoseCamera && cameras.Value && rig.Input(keys,Mouse.current,bind))next=0;
-                if(Rig.Pressed(keys,bind.ToggleCards)){roster=!roster;next=0;}
+                var tabOut=UiCompat.StepHoldToggle(
+                    ref tabHoldState,
+                    Rig.Pressed(keys,bind.ToggleCards),
+                    Rig.Held(keys,bind.ToggleCards),
+                    Rig.Released(keys,bind.ToggleCards),
+                    canOpenPicker,
+                    Time.unscaledDeltaTime);
+                if(tabOut.ShortTap){roster=!roster;next=0;}
+                if(tabOut.HoldActive && !pickerOpen)
+                {
+                    OpenPicker();
+                }
+                else if(!tabOut.HoldActive && pickerOpen)
+                {
+                    ClosePicker(!menuOpen && !externalMenu && !me.inSpecialMenu);
+                }
+            }
+            else
+            {
+                tabHoldState=default;
+                ClosePicker(!menuOpen && !externalMenu && !me.inSpecialMenu);
+            }
+
+            if(pickerOpen && ui!=null)
+            {
+                if(Cursor.lockState!=CursorLockMode.None)Cursor.lockState=CursorLockMode.None;
+                if(!Cursor.visible)Cursor.visible=true;
+                string holdLabel=bind.ToggleCards!=Key.None ? Shots.FormatKeyName(bind.ToggleCards.ToString()) : "Tab";
+                bool shown=ui.TickPicker(round,me,me.spectatedPlayerScript,rig.IsPlayerInsideFacility,holdLabel,mouse,keys,Time.unscaledDeltaTime,out var chosen);
+                if(!shown)
+                {
+                    tabHoldState=default;
+                    ClosePicker(!menuOpen && !externalMenu && !me.inSpecialMenu);
+                }
+                else if(chosen!=null && SwitchSpectateTarget(round,me,chosen))
+                {
+                    next=0;
+                }
+            }
+
+            if(!busy && !pickerOpen && keys!=null && Application.isFocused)
+            {
+                if(canPoseCamera && cameras.Value && rig.Input(keys,mouse,bind))next=0;
             }
 
             var player=canPoseCamera ? me.spectatedPlayerScript : null;
@@ -219,6 +295,59 @@ public sealed class Plugin : BaseUnityPlugin
         }
         catch(Exception e){Fail(e);}
     }
+    static bool HasLivingCrewmate(StartOfRound round,PlayerControllerB local)
+    {
+        if(!round || round.allPlayerScripts==null)return false;
+        var all=round.allPlayerScripts;
+        for(int i=0;i<all.Length;i++)
+        {
+            var p=all[i];
+            if(!p || p==local || Panel.IsSlotDisconnected(round,i,p))continue;
+            if(!p.isPlayerDead && p.isPlayerControlled)return true;
+        }
+        return false;
+    }
+    static bool SwitchSpectateTarget(StartOfRound round,PlayerControllerB me,PlayerControllerB target)
+    {
+        if(!round || !me || !target || target==me)return false;
+        int slot=Array.IndexOf(round.allPlayerScripts,target);
+        if(slot<0 || Panel.IsSlotDisconnected(round,slot,target) || target.isPlayerDead || !target.isPlayerControlled)
+            return false;
+        if(ReferenceEquals(me.spectatedPlayerScript,target))return false;
+        me.spectatedPlayerScript=target;
+        round.SetPlayerSafeInShip();
+        me.SetSpectatedPlayerEffects(false);
+        return true;
+    }
+    void OpenPicker()
+    {
+        pickerOpen=true;
+        if(!cursorUnlockedByPicker)
+        {
+            savedCursorLock=Cursor.lockState;
+            savedCursorVisible=Cursor.visible;
+            cursorUnlockedByPicker=true;
+        }
+        Cursor.lockState=CursorLockMode.None;
+        Cursor.visible=true;
+        rig.ResetMouseLookFrame();
+    }
+    void ClosePicker(bool restoreCursor)
+    {
+        if(!pickerOpen && !cursorUnlockedByPicker)return;
+        pickerOpen=false;
+        ui?.HidePicker();
+        rig.ResetMouseLookFrame();
+        if(cursorUnlockedByPicker)
+        {
+            cursorUnlockedByPicker=false;
+            if(restoreCursor && HUDManager.Instance && StartOfRound.Instance)
+            {
+                Cursor.lockState=savedCursorLock;
+                Cursor.visible=savedCursorVisible;
+            }
+        }
+    }
     void Fail(Exception ex)
     {
         failed=true;
@@ -227,6 +356,8 @@ public sealed class Plugin : BaseUnityPlugin
     }
     void Release()
     {
+        tabHoldState=default;
+        ClosePicker(true);
         rig.Leave();watching=false;hudVisible=false;last=null;lastExternalSpectate=false;next=0;
         ui?.Dispose();ui=null;
     }

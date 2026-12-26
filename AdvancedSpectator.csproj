@@ -3,7 +3,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>ALAN_TEAM.AdvancedSpectator</AssemblyName>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)' == ''">D:\Steam\steamapps\common\Lethal Company</GameDir>
     <ManagedDir>$(GameDir)\Lethal Company_Data\Managed</ManagedDir>
@@ -12,6 +12,6 @@
   <ItemGroup>
     <Compile Include="Plugin.cs;Shots.cs;Rig.cs;IndoorDirector.cs;MotionAxis.cs;ForegroundVeil.cs;UiCompat.cs;ModCompat.cs;Panel.cs;ChatProtocol.cs;Chat.cs" />
     <Reference Include="BepInEx;0Harmony" HintPath="$(BepInExDir)\core\%(Identity).dll" Private="false" />
-    <Reference Include="DunGen;Unity.RenderPipelines.Core.Runtime;Unity.RenderPipelines.HighDefinition.Runtime;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;UnityEngine.UIModule;Unity.TextMeshPro;Assembly-CSharp;Unity.Netcode.Runtime;Unity.Collections;Unity.InputSystem;UnityEngine.TextRenderingModule;UnityEngine.AnimationModule;UnityEngine.PhysicsModule;Facepunch.Steamworks.Win64;DissonanceVoip;UnityEngine.AudioModule;UnityEngine.ImageConversionModule" HintPath="$(ManagedDir)\%(Identity).dll" Private="false" />
+    <Reference Include="DunGen;Unity.RenderPipelines.Core.Runtime;Unity.RenderPipelines.HighDefinition.Runtime;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;UnityEngine.UIModule;Unity.TextMeshPro;Assembly-CSharp;Unity.Netcode.Runtime;Unity.Collections;Unity.InputSystem;UnityEngine.TextRenderingModule;UnityEngine.AnimationModule;UnityEngine.PhysicsModule;UnityEngine.AIModule;Facepunch.Steamworks.Win64;DissonanceVoip;UnityEngine.AudioModule;UnityEngine.ImageConversionModule" HintPath="$(ManagedDir)\%(Identity).dll" Private="false" />
   </ItemGroup>
 </Project>

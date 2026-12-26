@@ -16,7 +16,7 @@ internal struct MotionAxis
         {
             float topSpeed = .006f * maxJerk;
             float thrust = .028f * maxJerk;
-            float request = Math.Clamp((error-x) * frequency / 3, -topSpeed, topSpeed);
+            float request = Math.Clamp((error - x) * frequency / 3, -topSpeed, topSpeed);
             float desired = Math.Clamp(frequency * (request - Velocity), -thrust, thrust);
             float jerk = 3 * frequency * (desired - Acceleration);
             jerk = Math.Clamp(jerk, -maxJerk, maxJerk);
@@ -31,71 +31,159 @@ internal struct MotionAxis
         error > band ? error - band : error < -band ? error + band : 0;
 }
 
-// A local view offset. Never feed manual rotation back into path planning.
+// World-space temporary mouse look for F1 tracking with micro-jitter rejection and fast recenter.
+// Never feeds manual rotation back into route planning, and never stacks stale relative offsets
+// onto a turning auto-camera. When the user releases the mouse, smoothly steers directly back
+// onto the live automatic aim pointing at the watched player.
 internal struct RouteLook
 {
-    private float yaw, pitch, age;
-    internal (float yaw, float pitch) Offset
+    internal const float IdleSeconds = 0.75f;
+    internal const float UrgentIdleSeconds = 0.35f;
+    internal const float Sensitivity = 0.12f;
+    internal const float JitterThresholdDeg = 0.45f;
+    internal const float JitterDrainPerSec = 2.0f;
+
+    private bool active, returning;
+    private float worldYaw, worldPitch;
+    private float idle, turnBucket;
+
+    internal bool IsActive => active;
+    internal bool IsReturning => active && returning;
+
+    internal void Reset()
     {
-        get
+        active = false;
+        returning = false;
+        idle = 0f;
+        turnBucket = 0f;
+    }
+
+    // Legacy compatibility helpers (preserved cleanly for external callers/tests).
+    internal void Turn(float dx, float dy) => Input(dx, dy, worldYaw, worldPitch, 0f);
+    internal void Tick(float dt) => Evaluate(0f, 0f, dt, 1f);
+    internal (float yaw, float pitch) Offset => active ? (DeltaAngle(0f, worldYaw), worldPitch) : (0f, 0f);
+
+    internal void Input(float dx, float dy, float currentRenderedYaw, float currentRenderedPitch, float dt)
+    {
+        float dYaw = dx * Sensitivity;
+        float dPitch = -dy * Sensitivity;
+        float mag = MathF.Sqrt(dYaw * dYaw + dPitch * dPitch);
+        if (mag <= 1e-4f) return;
+
+        turnBucket = MathF.Min(JitterThresholdDeg * 1.5f, turnBucket + mag);
+        // Active manual panning responds immediately; idle / returning state rejects resting-hand tremor.
+        bool deliberate = (active && !returning)
+            ? (mag > 0.08f || turnBucket > JitterThresholdDeg)
+            : (mag > 0.35f || turnBucket > JitterThresholdDeg);
+        if (!deliberate) return;
+
+        if (!active)
         {
-            float duration = Math.Max(.85f, Math.Max(Math.Abs(yaw), Math.Abs(pitch)) / 55f);
-            float t = Math.Clamp((age - 3f) / duration, 0f, 1f);
-            float weight = 1f - t * t * (3f - 2f * t);
-            return (yaw * weight, pitch * weight);
+            worldYaw = WrapYaw(currentRenderedYaw);
+            worldPitch = Math.Clamp(currentRenderedPitch, -82f, 82f);
+            active = true;
         }
+        returning = false;
+        idle = 0f;
+        turnBucket = 0f;
+        worldYaw = WrapYaw(worldYaw + dYaw);
+        worldPitch = Math.Clamp(worldPitch + dPitch, -82f, 82f);
     }
 
-    internal void Turn(float dx, float dy)
+    internal (float yaw, float pitch) Evaluate(float autoYaw, float autoPitch, float dt, float responseScale = 1f)
     {
-        if (dx * dx + dy * dy < .04f) return;
-        var now = Offset;
-        yaw = Math.Clamp(now.yaw + dx * .12f, -160f, 160f);
-        pitch = Math.Clamp(now.pitch - dy * .12f, -75f, 75f);
-        age = 0;
+        float safeAutoYaw = WrapYaw(autoYaw);
+        float safeAutoPitch = Math.Clamp(autoPitch, -82f, 82f);
+        float safeDt = Math.Clamp(dt, 0f, 0.1f);
+        if (safeDt > 0f)
+            turnBucket = MathF.Max(0f, turnBucket - safeDt * JitterDrainPerSec);
+        if (!active) return (safeAutoYaw, safeAutoPitch);
+
+        if (safeDt > 0f)
+            idle += safeDt;
+
+        float errY = DeltaAngle(worldYaw, safeAutoYaw);
+        float errP = safeAutoPitch - worldPitch;
+        float errMag = MathF.Sqrt(errY * errY + errP * errP);
+        if (errMag <= 0.15f && returning)
+        {
+            Reset();
+            return (safeAutoYaw, safeAutoPitch);
+        }
+
+        // Return even sooner if the watched teammate moved far off-axis while the viewer glanced away.
+        float wait = errMag > 42f ? UrgentIdleSeconds : IdleSeconds;
+        if (idle >= wait && safeDt > 0f)
+        {
+            returning = true;
+            float ramp = SmoothStep(0f, 0.24f, idle - wait);
+            float resp = MathF.Sqrt(Math.Max(0.35f, responseScale));
+            float tau = 0.18f / resp;
+            float alpha = 1f - MathF.Exp(-safeDt * MathF.Max(0.10f, ramp) / tau);
+            // Guarantee finite-time closure even when autoYaw is moving with a running teammate.
+            float minClose = 45f * ramp * resp * safeDt;
+            float moveMag = MathF.Min(errMag, MathF.Max(errMag * alpha, minClose));
+            moveMag = MathF.Min(moveMag, 340f * resp * safeDt);
+            if (errMag > 1e-5f)
+            {
+                float s = moveMag / errMag;
+                worldYaw = WrapYaw(worldYaw + errY * s);
+                worldPitch = Math.Clamp(worldPitch + errP * s, -82f, 82f);
+            }
+
+            float remY = DeltaAngle(worldYaw, safeAutoYaw);
+            float remP = safeAutoPitch - worldPitch;
+            if (remY * remY + remP * remP <= 0.04f)
+            {
+                Reset();
+                return (safeAutoYaw, safeAutoPitch);
+            }
+        }
+        return (worldYaw, worldPitch);
     }
 
-    internal void Tick(float dt) => age = Math.Min(7f, age + dt);
+    private static float WrapYaw(float y) => ((y % 360f) + 360f) % 360f;
+    private static float DeltaAngle(float cur, float target) => ((target - cur + 540f) % 360f) - 180f;
+    private static float SmoothStep(float e0, float e1, float x)
+    {
+        if (MathF.Abs(e1 - e0) < 1e-6f) return x < e0 ? 0f : 1f;
+        float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
 }
 
-// Relaxed Cinemachine 3-zone gimbal:
-// - Wide quiet central deadzone (~38% H / ~28-34% V) lets the subject breathe, pace, turn, and loot without camera jitter.
-// - Smooth progressive softzone ramps gently from low speed/accel just outside the deadzone instead of snapping rigidly.
-// - High-authority outer edge guard (bounded <= 6.2 deg/frame with anti-windup) keeps sprints, stairs, and crossings in-frame.
-// - One gentle, slow framing recenter after 1.1-2.6s of stopping, then locks strictly to 0.00 deg/s.
+// Standard Cinemachine-style Composer gimbal (calibrated after Enhanced-Spectator's MonitorAgentCameraRig):
+// - Zero velocity lookahead (eliminates stop/reversal overshoot).
+// - Persistent deadzone-clamped aim goal (2.5% H / 3.8% V half-screen) so deadzone entry never causes
+//   velocity carry-over or bounce.
+// - Strictly monotonic no-overshoot critically-damped pan/tilt (0.14s yaw / 0.20s pitch) with
+//   C1-smooth acceleration and mathematically 0.000 deg overshoot at 15/30/60/144 Hz.
+// - Autonomous idle recentering eases cleanly into dead-center without timing out off-center.
 internal struct SoftZoneGimbal
 {
     private const float Rad2Deg = 57.2957795f;
     private const float Deg2Rad = 0.0174532925f;
 
     internal float Yaw, Pitch, YawRate, PitchRate;
-    private bool initialized, recenterDone, movedSinceRecenter;
+    private float goalYaw, goalPitch;
+    private bool initialized, settled;
 
     internal void Reset()
     {
         initialized = false;
-        recenterDone = false;
-        movedSinceRecenter = false;
+        settled = false;
+        YawRate = 0f;
+        PitchRate = 0f;
     }
 
     internal void Reset(float yaw, float pitch, float trendX, float trendY, float trendZ)
     {
-        Yaw = WrapYaw(yaw);
-        Pitch = Math.Clamp(pitch, -78f, 78f);
+        Yaw = goalYaw = WrapYaw(yaw);
+        Pitch = goalPitch = Math.Clamp(pitch, -76f, 76f);
         YawRate = 0f;
         PitchRate = 0f;
-        recenterDone = false;
-        movedSinceRecenter = false;
+        settled = false;
         initialized = true;
-    }
-
-    private static float DampedRate(float err, float gain, float limit, float acc)
-    {
-        float absErr = MathF.Abs(err);
-        if (absErr < 1e-5f || limit <= 1e-5f) return 0f;
-        float brake = MathF.Sqrt(1.50f * MathF.Max(1f, acc) * absErr);
-        float mag = MathF.Min(MathF.Min(absErr * gain, limit), brake);
-        return err >= 0f ? mag : -mag;
     }
 
     internal (float yaw, float pitch) Step(
@@ -108,181 +196,236 @@ internal struct SoftZoneGimbal
     {
         dt = Math.Clamp(dt, 1e-4f, 0.09f);
         float resp = MathF.Sqrt(Math.Max(0.25f, responseScale));
+        float dx = chestX - camX, dy = chestY - camY, dz = chestZ - camZ;
         if (!initialized)
         {
-            LookAngles(chestX - camX, chestY - camY, chestZ - camZ, 0f, 0f, out float y0, out float p0);
-            Reset(y0, p0, chestX - camX, chestY - camY, chestZ - camZ);
+            LookAngles(dx, dy, dz, 0f, 0f, out float y0, out float p0);
+            Reset(y0, p0, dx, dy, dz);
         }
 
-        // Only real sustained locomotion re-arms the gentle post-stop recenter.
-        if (stillTime < 0.25f && subjectSpeed > 0.75f && !float.IsInfinity(subjectSpeed))
-        {
-            movedSinceRecenter = true;
-            recenterDone = false;
-        }
-
-        Basis(Yaw, Pitch, out float rx, out float ry, out float rz,
-              out float ux, out float uy, out float uz,
-              out float fx, out float fy, out float fz);
+        if (stillTime < 0.20f) settled = false;
 
         float tanV = MathF.Tan(fovDeg * 0.5f * Deg2Rad);
         float tanH = tanV * MathF.Max(0.5f, aspect);
-        float halfHFov = MathF.Atan(tanH) * Rad2Deg;
-        float halfVFov = fovDeg * 0.5f;
 
-        EdgeExcess(chestX - camX, chestY - camY, chestZ - camZ,
-            rx, ry, rz, ux, uy, uz, fx, fy, fz, tanH, tanV, halfHFov, halfVFov,
-            out float exC, out float eyC, out float uxC, out float uyC,
-            out float angXC, out float angYC, out float horizWC, out float czC);
-        EdgeExcess(leadX - camX, leadY - camY, leadZ - camZ,
-            rx, ry, rz, ux, uy, uz, fx, fy, fz, tanH, tanV, halfHFov, halfVFov,
-            out float exL, out float eyL, out float uxL, out float uyL,
-            out _, out _, out _, out _);
+        // Shrink deadzone smoothly once the subject pauses so framing always settles cleanly to center.
+        float recenterT = SmoothStep(0.45f, 1.15f, stillTime);
+        float deadFracH = Lerp(0.025f, 0.008f, recenterT);
+        float deadFracV = Lerp(0.038f, 0.010f, recenterT);
 
-        float edgeYawErr = MathF.Abs(exL) > MathF.Abs(exC) ? exL : exC;
-        float edgePitchErr = MathF.Abs(eyL) > MathF.Abs(eyC) ? eyL : eyC;
-        float uRatio = MathF.Max(uxC, uxL);
-        float vRatio = MathF.Max(uyC, uyL);
+        // Evaluate deadzone relative to persistent (goalYaw, goalPitch) — exact zero-lookahead
+        // Cinemachine Composer semantics so goalYaw/goalPitch stays monotonic and never snaps
+        // back to current Yaw when entering the deadzone.
+        Basis(goalYaw, goalPitch, out float grx, out float gry, out float grz,
+              out float gux, out float guy, out float guz,
+              out float gfx, out float gfy, out float gfz);
 
-        // True progressive 3-zone curve: wide quiet deadzone (36% H) -> gentle softzone ramp -> timely outer guard (60%+).
-        float softX = SmoothStep(0.36f, 0.72f, uRatio);
-        float softY = SmoothStep(0.28f, 0.68f, vRatio);
-        float urgX = SmoothStep(0.60f, 0.84f, uRatio);
-        float urgY = SmoothStep(0.54f, 0.80f, vRatio);
+        ComputeError(dx, dy, dz, goalYaw, goalPitch,
+            grx, gry, grz, gux, guy, guz, gfx, gfy, gfz,
+            tanH, tanV, deadFracH, deadFracV,
+            out float goalStepYaw, out float goalStepPitch, out float rawAngX, out float rawAngY,
+            out float horizW, out float gcz, out bool extremeAngle);
 
-        // Proportional braking when re-entering the quiet deadzone prevents fast emergency sweeps
-        // from coasting out the opposite side, while slow motions stop gently.
-        float wantYr = 0f, accY = MathF.Max(58f, MathF.Abs(YawRate) * 4.8f) * resp;
-        float wantPr = 0f, accP = MathF.Max(52f, MathF.Abs(PitchRate) * 4.8f) * resp;
+        goalYaw = WrapYaw(goalYaw + goalStepYaw);
+        goalPitch = Math.Clamp(goalPitch + goalStepPitch, -76f, 76f);
 
-        bool outX = MathF.Abs(edgeYawErr) > 0.08f;
-        bool outY = MathF.Abs(edgePitchErr) > 0.08f;
+        float remGoalYaw = DeltaAngle(Yaw, goalYaw);
+        float remGoalPitch = goalPitch - Pitch;
 
-        if (outX)
+        // If settled near dead-center while still, lock strictly to 0.00 deg/s to avoid micro-creep.
+        if (stillTime >= 0.90f && !extremeAngle
+            && MathF.Abs(goalStepYaw) < 0.04f && MathF.Abs(goalStepPitch) < 0.04f
+            && MathF.Abs(remGoalYaw) < 0.05f && MathF.Abs(remGoalPitch) < 0.05f)
         {
-            float gainY = (1.15f + 3.25f * softX + 6.00f * urgX) * resp;
-            float limY = 20f + 75f * softX + 120f * urgX;
-            accY = (48f + 190f * softX + 520f * urgX) * resp;
-            wantYr = DampedRate(edgeYawErr, gainY, limY, accY);
+            settled = true;
+        }
+        else if (MathF.Abs(goalStepYaw) > 0.16f || MathF.Abs(goalStepPitch) > 0.16f
+            || MathF.Abs(remGoalYaw) > 0.18f || MathF.Abs(remGoalPitch) > 0.18f || extremeAngle)
+        {
+            settled = false;
         }
 
-        if (outY)
+        if (settled)
         {
-            float gainP = (1.05f + 3.05f * softY + 5.70f * urgY) * resp;
-            float limP = 18f + 62f * softY + 100f * urgY;
-            accP = (42f + 165f * softY + 420f * urgY) * resp;
-            wantPr = DampedRate(edgePitchErr, gainP, limP, accP);
+            YawRate = 0f;
+            PitchRate = 0f;
+            return (Yaw, Pitch);
         }
 
-        // Gentle, slow framing recenter 1.1-2.7s after stopping, then strictly lock to 0 deg/s.
-        if (!outX && !outY && stillTime >= 1.10f)
+        // Critically-damped monotonic pan/tilt with mathematically 0.000 deg overshoot.
+        float smoothYaw = (stillTime >= 0.45f && MathF.Abs(rawAngX) < 10f ? 0.24f : 0.14f) / resp;
+        float smoothPitch = (stillTime >= 0.45f && MathF.Abs(rawAngY) < 8f ? 0.28f : 0.20f) / resp;
+        float maxYawSpeed = (extremeAngle ? 290f : 240f) * resp;
+        float maxPitchSpeed = (extremeAngle ? 200f : 170f) * resp;
+
+        float candYaw = DampAngleNoOvershoot(Yaw, goalYaw, ref YawRate, smoothYaw, maxYawSpeed, dt);
+        float candPitch = DampLinearNoOvershoot(Pitch, goalPitch, ref PitchRate, smoothPitch, maxPitchSpeed, dt);
+
+        // Soft outer framing guard folded BEFORE the unified per-frame step cap so fast sprints stay
+        // centered without ever overshooting past goalYaw/goalPitch or stacking uncapped jumps.
+        if (!extremeAngle && gcz > 0.4f)
         {
-            if (stillTime > 2.70f)
+            Basis(candYaw, candPitch, out float rx, out float ry, out float rz,
+                  out float ux, out float uy, out float uz,
+                  out float fx, out float fy, out float fz);
+            float cx = dx * rx + dy * ry + dz * rz;
+            float cy = dx * ux + dy * uy + dz * uz;
+            float cz2 = dx * fx + dy * fy + dz * fz;
+            if (cz2 > 0.25f)
             {
-                recenterDone = true;
-            }
-            else if (!recenterDone && czC > 0.35f)
-            {
-                float innerH = MathF.Atan(0.15f * tanH) * Rad2Deg;
-                float innerV = MathF.Atan(0.13f * tanV) * Rad2Deg;
-                bool withinComfort = MathF.Abs(angXC) <= innerH && MathF.Abs(angYC) <= innerV;
-                if (withinComfort || (!movedSinceRecenter && MathF.Abs(angXC) <= MathF.Atan(0.24f * tanH) * Rad2Deg && MathF.Abs(angYC) <= MathF.Atan(0.20f * tanV) * Rad2Deg))
+                float postX = MathF.Atan2(cx, cz2) * Rad2Deg;
+                float postY = -MathF.Atan2(cy, cz2) * Rad2Deg;
+                float maxOffH = MathF.Min(16f, MathF.Atan(0.52f * tanH) * Rad2Deg);
+                float maxOffV = MathF.Min(13f, MathF.Atan(0.46f * tanV) * Rad2Deg);
+                float guardX = MotionAxis.Outside(postX, maxOffH) * horizW;
+                float guardY = MotionAxis.Outside(postY, maxOffV);
+                if (MathF.Abs(guardX) > 0.01f)
                 {
-                    recenterDone = true;
+                    float toGoalX = DeltaAngle(candYaw, goalYaw);
+                    if (toGoalX * guardX > 0f)
+                    {
+                        float nudgeX = Math.Clamp(guardX, -MathF.Abs(toGoalX), MathF.Abs(toGoalX));
+                        candYaw = WrapYaw(candYaw + Math.Clamp(nudgeX, -3.2f, 3.2f));
+                    }
                 }
-                else
+                if (MathF.Abs(guardY) > 0.01f)
                 {
-                    float env = SmoothStep(1.10f, 1.45f, stillTime) * SmoothStep(2.70f, 2.40f, stillTime);
-                    float rcYaw = MotionAxis.Outside(angXC, MathF.Atan(0.06f * tanH) * Rad2Deg) * horizWC;
-                    float rcPitch = MotionAxis.Outside(angYC, MathF.Atan(0.05f * tanV) * Rad2Deg);
-                    accY = 36f * resp;
-                    accP = 30f * resp;
-                    wantYr = DampedRate(rcYaw, 1.85f * env * resp, 15.5f * env, accY);
-                    wantPr = DampedRate(rcPitch, 1.55f * env * resp, 12.5f * env, accP);
+                    float toGoalY = goalPitch - candPitch;
+                    if (toGoalY * guardY > 0f)
+                    {
+                        float nudgeY = Math.Clamp(guardY, -MathF.Abs(toGoalY), MathF.Abs(toGoalY));
+                        candPitch = Math.Clamp(candPitch + Math.Clamp(nudgeY, -2.6f, 2.6f), -76f, 76f);
+                    }
                 }
             }
         }
 
-        if (recenterDone && !outX && !outY)
-        {
-            wantYr = 0f;
-            wantPr = 0f;
-            accY = 75f * resp;
-            accP = 70f * resp;
-        }
-
-        YawRate = MoveTowards(YawRate, wantYr, accY * dt);
-        PitchRate = MoveTowards(PitchRate, wantPr, accP * dt);
-        if (recenterDone && !outX && !outY)
-        {
-            if (MathF.Abs(YawRate) < 0.25f) YawRate = 0f;
-            if (MathF.Abs(PitchRate) < 0.25f) PitchRate = 0f;
-        }
-
-        float dYaw = YawRate * dt;
-        float dPitch = PitchRate * dt;
-        float recovery = SmoothStep(10f, 28f, MathF.Max(MathF.Abs(edgeYawErr), MathF.Abs(edgePitchErr)));
-        float maxStep = MathF.Min(4.55f + 1.65f * recovery, (140f + 80f * recovery) * dt);
+        // Single unified per-frame bounded step (prevents 30Hz hitch spikes > 7 deg/frame) with anti-windup.
+        float dYaw = DeltaAngle(Yaw, candYaw);
+        float dPitch = candPitch - Pitch;
+        float bigErr = MathF.Max(MathF.Abs(remGoalYaw), MathF.Abs(remGoalPitch));
+        float recovery = SmoothStep(12f, 34f, bigErr);
+        float maxStep = MathF.Min(5.2f + 1.6f * recovery, (195f + 85f * recovery) * resp * dt);
         float stepMag = MathF.Sqrt(dYaw * dYaw + dPitch * dPitch);
         if (stepMag > maxStep && stepMag > 1e-5f)
         {
             float s = maxStep / stepMag;
             dYaw *= s;
             dPitch *= s;
-            // Anti-windup: align stored angular velocity with the clamped step to prevent overshoot at low FPS.
             YawRate = dYaw / dt;
             PitchRate = dPitch / dt;
         }
+
         Yaw = WrapYaw(Yaw + dYaw);
-        Pitch = Math.Clamp(Pitch + dPitch, -78f, 78f);
+        Pitch = Math.Clamp(Pitch + dPitch, -76f, 76f);
         return (Yaw, Pitch);
     }
 
-    private void EdgeExcess(
-        float dx, float dy, float dz,
+    // Strictly monotonic critically-damped angular follower:
+    // Clamping velocity inside the critical braking envelope [0, omega * diff] guarantees
+    // smooth C1 acceleration/deceleration AND mathematically 0.000 deg overshoot even when
+    // the target stops abruptly, enters a deadzone, or reverses direction.
+    internal static float DampAngleNoOvershoot(
+        float current, float target, ref float velocity,
+        float smoothTime, float maxSpeed, float dt)
+    {
+        dt = Math.Clamp(dt, 0f, 0.1f);
+        if (dt <= 0f) return WrapYaw(current);
+        float diff = DeltaAngle(current, target);
+        if (MathF.Abs(diff) <= 1e-4f)
+        {
+            velocity = 0f;
+            return WrapYaw(target);
+        }
+
+        float omega = 2f / MathF.Max(0.02f, smoothTime);
+        float vMax = MathF.Min(maxSpeed, omega * MathF.Abs(diff));
+        velocity = diff > 0f ? Math.Clamp(velocity, 0f, vMax) : Math.Clamp(velocity, -vMax, 0f);
+
+        float e0 = -diff;
+        float temp = (velocity + omega * e0) * dt;
+        float exp = MathF.Exp(-omega * dt);
+        velocity = (velocity - omega * temp) * exp;
+        float nextOffset = (e0 + temp) * exp;
+        if (e0 * nextOffset <= 0f)
+        {
+            velocity = 0f;
+            return WrapYaw(target);
+        }
+        return WrapYaw(target + nextOffset);
+    }
+
+    internal static float DampLinearNoOvershoot(
+        float current, float target, ref float velocity,
+        float smoothTime, float maxSpeed, float dt)
+    {
+        dt = Math.Clamp(dt, 0f, 0.1f);
+        if (dt <= 0f) return current;
+        float diff = target - current;
+        if (MathF.Abs(diff) <= 1e-4f)
+        {
+            velocity = 0f;
+            return target;
+        }
+
+        float omega = 2f / MathF.Max(0.02f, smoothTime);
+        float vMax = MathF.Min(maxSpeed, omega * MathF.Abs(diff));
+        velocity = diff > 0f ? Math.Clamp(velocity, 0f, vMax) : Math.Clamp(velocity, -vMax, 0f);
+
+        float e0 = -diff;
+        float temp = (velocity + omega * e0) * dt;
+        float exp = MathF.Exp(-omega * dt);
+        velocity = (velocity - omega * temp) * exp;
+        float nextOffset = (e0 + temp) * exp;
+        if (e0 * nextOffset <= 0f)
+        {
+            velocity = 0f;
+            return target;
+        }
+        return target + nextOffset;
+    }
+
+    private static void ComputeError(
+        float dx, float dy, float dz, float refYaw, float refPitch,
         float rx, float ry, float rz,
         float ux, float uy, float uz,
         float fx, float fy, float fz,
-        float tanH, float tanV, float halfHFov, float halfVFov,
-        out float ex, out float ey, out float uxRatio, out float uyRatio,
-        out float angX, out float angY, out float horizW, out float cz)
+        float tanH, float tanV, float deadFracH, float deadFracV,
+        out float errYaw, out float errPitch, out float angX, out float angY,
+        out float horizW, out float cz, out bool extremeAngle)
     {
         float flatD = MathF.Sqrt(dx * dx + dz * dz);
-        horizW = SmoothStep(0.32f, 1.25f, flatD);
+        horizW = SmoothStep(0.28f, 1.10f, flatD);
         float cx = dx * rx + dy * ry + dz * rz;
         float cy = dx * ux + dy * uy + dz * uz;
         cz = dx * fx + dy * fy + dz * fz;
-        LookAngles(dx, dy, dz, Yaw, Pitch, out float ty, out float tp);
-        float trueYawDiff = DeltaAngle(Yaw, ty);
-        // When subject is behind the lens OR crossed overhead past 75 deg off-azimuth,
-        // steer directly in world azimuth/elevation so pitch never pins over zenith.
+
+        LookAngles(dx, dy, dz, refYaw, refPitch, out float ty, out float tp);
+        float trueYawDiff = DeltaAngle(refYaw, ty);
+
+        // Behind camera or crossed overhead past 75 deg off-azimuth: steer directly in world angles
+        // so pitch never pins over zenith and steep descending spirals never lose the player off bottom.
         if (cz <= 0.25f || MathF.Abs(trueYawDiff) > 75f)
         {
-            float yawW = MathF.Abs(trueYawDiff) > 95f ? MathF.Max(horizW, 0.42f) : horizW;
-            ex = trueYawDiff * yawW;
-            // While looking steeply down on the opposite azimuth (>85 deg off-axis, e.g. descending spiral),
-            // do not un-pitch upward before yaw swings around (prevents subject dropping off the bottom edge).
-            // Overhead crossing (Pitch < 0) always un-pitches immediately to avoid staring at ceiling grating.
-            if (MathF.Abs(trueYawDiff) > 85f && Pitch > 35f && tp > 0f)
-                ey = MathF.Max(0f, tp - Pitch);
+            extremeAngle = true;
+            float yawW = MathF.Abs(trueYawDiff) > 95f ? MathF.Max(horizW, 0.45f) : horizW;
+            errYaw = trueYawDiff * yawW;
+            if (MathF.Abs(trueYawDiff) > 85f && refPitch > 35f && tp > 0f)
+                errPitch = MathF.Max(0f, tp - refPitch);
             else
-                ey = tp - Pitch;
-            angX = ex;
-            angY = ey;
-            uxRatio = 1f;
-            uyRatio = 1f;
+                errPitch = tp - refPitch;
+            angX = errYaw;
+            angY = errPitch;
             return;
         }
+
+        extremeAngle = false;
         angX = MathF.Atan2(cx, cz) * Rad2Deg;
         angY = -MathF.Atan2(cy, cz) * Rad2Deg;
-        // Aspect-invariant screen-space quiet deadzone (~36% half-width H, ~24-34% half-height V).
-        float deadAngH = MathF.Atan(0.36f * tanH) * Rad2Deg;
-        ex = MotionAxis.Outside(angX, deadAngH) * horizW;
-        float bodyAngle = MathF.Atan2(0.82f, cz) * Rad2Deg;
-        float safePitch = Math.Clamp(halfVFov - bodyAngle - 3.5f, MathF.Atan(0.24f * tanV) * Rad2Deg, MathF.Atan(0.34f * tanV) * Rad2Deg);
-        ey = MotionAxis.Outside(angY, safePitch);
-        uxRatio = MathF.Abs(cx) / MathF.Max(1e-3f, cz * tanH);
-        uyRatio = MathF.Abs(cy) / MathF.Max(1e-3f, cz * tanV);
+        float deadAngH = MathF.Atan(deadFracH * tanH) * Rad2Deg;
+        float deadAngV = MathF.Atan(deadFracV * tanV) * Rad2Deg;
+        errYaw = MotionAxis.Outside(angX, deadAngH) * horizW;
+        errPitch = MotionAxis.Outside(angY, deadAngV);
     }
 
     private static void Basis(float yawDeg, float pitchDeg,
@@ -306,9 +449,10 @@ internal struct SoftZoneGimbal
         float nx = dx / n, ny = dy / n, nz = dz / n;
         float flat = MathF.Sqrt(nx * nx + nz * nz);
         yaw = flat > 1e-4f ? WrapYaw(MathF.Atan2(nx, nz) * Rad2Deg) : fallbackYaw;
-        pitch = Math.Clamp(-MathF.Atan2(ny, flat) * Rad2Deg, -78f, 78f);
+        pitch = Math.Clamp(-MathF.Atan2(ny, flat) * Rad2Deg, -76f, 76f);
     }
 
+    private static float Lerp(float a, float b, float t) => a + (b - a) * Math.Clamp(t, 0f, 1f);
     private static float WrapYaw(float y) => ((y % 360f) + 360f) % 360f;
     private static float DeltaAngle(float cur, float target) => ((target - cur + 540f) % 360f) - 180f;
     private static float MoveTowards(float cur, float target, float maxDelta) =>
@@ -318,5 +462,60 @@ internal struct SoftZoneGimbal
         if (MathF.Abs(e1 - e0) < 1e-6f) return x < e0 ? 0f : 1f;
         float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
         return t * t * (3f - 2f * t);
+    }
+}
+
+// Pure-C# trail-pursuit kinematic helpers (shared by IndoorSpaceTracker and multi-framerate unit tests).
+internal static class TrailPursuitMath
+{
+    internal const float EmergencyBrake = 75f;
+    internal const float EnvelopeBraking = 7.5f;
+
+    internal static float Approach(float error, float gain, float arrival) =>
+        error <= 0f ? gain * error : MathF.Min(gain * error, MathF.Sqrt(2f * arrival * error));
+
+    internal static float BendSpeed(float angleDeg, float lateralAcc, float lookAhead)
+    {
+        if (angleDeg <= 3f) return 240f;
+        if (angleDeg > 150f) return 1.5f;
+        float denom = 2f * MathF.Sin(0.5f * angleDeg * (MathF.PI / 180f));
+        return denom > 1e-4f ? MathF.Sqrt(lateralAcc * MathF.Max(0.4f, lookAhead) / denom) : 240f;
+    }
+
+    // Jerk-limited speed controller (frame-rate independent via sub-stepping on coarse frames).
+    internal static float StepSpeed(
+        float speed, ref float accel, float target, float ceiling,
+        float maxAccel, float maxBrake, float maxJerk, float dt)
+    {
+        if (dt <= 0f) return speed;
+        int steps = Math.Max(1, (int)MathF.Ceiling(dt * 120f));
+        float h = dt / steps;
+        for (int i = 0; i < steps; i++)
+        {
+            float wanted = Math.Clamp((target - speed) / 0.22f, -maxBrake, maxAccel);
+            float da = maxJerk * h;
+            accel = MathF.Abs(wanted - accel) <= da ? wanted : (wanted >= accel ? accel + da : accel - da);
+            float next = speed + accel * h;
+            if ((accel > 0f && speed <= target && next > target) || (accel < 0f && speed >= target && next < target))
+                next = target;
+            if (next > ceiling)
+            {
+                next = MathF.Min(next, MathF.Max(ceiling, speed - EmergencyBrake * h));
+                accel = MathF.Min(accel, 0f);
+            }
+            if (next <= 0f)
+            {
+                next = 0f;
+                accel = MathF.Max(accel, 0f);
+            }
+            speed = next;
+        }
+        return speed;
+    }
+
+    internal static float StoreyBlend(float subjectY, float cameraBaseY)
+    {
+        float diff = MathF.Abs(subjectY - cameraBaseY);
+        return Math.Clamp((diff - 1.25f) / (2.60f - 1.25f), 0f, 1f);
     }
 }

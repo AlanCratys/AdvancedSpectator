@@ -333,4 +333,175 @@ internal static class UiCompat
 
     private static string ClampText(string s, int maxLen) =>
         s.Length <= maxLen ? s : s.Substring(0, maxLen - 1).TrimEnd() + "…";
+
+    /// <summary>
+    /// Vanilla V81 sets PlayerControllerB.disconnectedMidGame = true on mid-round disconnect and never
+    /// clears it on orbit slot reuse. A live player currently occupying that slot always has
+    /// isPlayerControlled == true; a dead player occupying a reused slot has isPlayerControlled == false
+    /// AND stale disconnectedMidGame == true, yet remains present in StartOfRound.ClientPlayerList.
+    /// </summary>
+    internal static bool IsDisconnectedSlot(
+        bool disconnectedMidGame,
+        bool isPlayerControlled,
+        bool hasClientPlayerList = false,
+        bool inClientPlayerList = false)
+    {
+        if (isPlayerControlled) return false;
+        if (hasClientPlayerList) return !inClientPlayerList;
+        return disconnectedMidGame;
+    }
+
+    /// <summary>
+    /// Determines whether a UI failure circuit-breaker latch should keep suppressing the given HUDManager.
+    /// Only the exact faulting HUDManager instance stays suppressed; returning to menu or entering a new lobby
+    /// clears the latch so a previous disconnect fault can never silence a later lobby's HUD or round report.
+    /// </summary>
+    internal static bool IsFailureLatchedForHost(bool failed, bool sameHostInstance) =>
+        failed && sameHostInstance;
+
+    internal struct HoldToggleState
+    {
+        internal bool Armed;
+        internal bool HoldActive;
+        internal float HeldSeconds;
+    }
+
+    internal readonly struct HoldToggleOutput
+    {
+        internal readonly bool ShortTap;
+        internal readonly bool HoldActive;
+
+        internal HoldToggleOutput(bool shortTap, bool holdActive)
+        {
+            ShortTap = shortTap;
+            HoldActive = holdActive;
+        }
+    }
+
+    /// <summary>
+    /// Splits a single key (default Tab) into a short tap (toggle roster) and a sustained hold
+    /// (open interactive target picker). Interruptions (menu/chat/focus loss) cancel without a false tap.
+    /// </summary>
+    internal static HoldToggleOutput StepHoldToggle(
+        ref HoldToggleState state,
+        bool pressedThisFrame,
+        bool isHeld,
+        bool releasedThisFrame,
+        bool canOpenHoldUi,
+        float dt,
+        float holdThreshold = 0.18f)
+    {
+        if (state.HoldActive && !canOpenHoldUi)
+        {
+            state = default;
+            return default;
+        }
+
+        if (pressedThisFrame)
+        {
+            state.Armed = true;
+            state.HoldActive = false;
+            state.HeldSeconds = 0f;
+        }
+
+        if (!state.Armed)
+            return default;
+
+        if (releasedThisFrame || !isHeld)
+        {
+            bool tap = !state.HoldActive;
+            state = default;
+            return new HoldToggleOutput(tap, false);
+        }
+
+        float safeDt = float.IsFinite(dt) && dt > 0f ? dt : 0f;
+        state.HeldSeconds += safeDt;
+        if (!state.HoldActive && canOpenHoldUi && state.HeldSeconds >= holdThreshold)
+            state.HoldActive = true;
+
+        return new HoldToggleOutput(false, state.HoldActive);
+    }
+
+    /// <summary>
+    /// Chooses a balanced column count for the centered Hold-Tab spectate target grid (up to 48 players).
+    /// </summary>
+    internal static int PickerColumns(int livingCount)
+    {
+        if (livingCount <= 3) return 1;
+        if (livingCount <= 8) return 2;
+        if (livingCount <= 21) return 3;
+        if (livingCount <= 32) return 4;
+        return 5;
+    }
+
+    /// <summary>
+    /// Decides whether a player slot belongs in the animated end-of-round crew report.
+    /// Keeps every living player and every connected dead player (even in reused disconnect slots),
+    /// while falling back to vanilla FillEndGameStats visibility only if ClientPlayerList is empty.
+    /// </summary>
+    internal static bool ShouldIncludeInRoundReport(
+        bool isPlayerControlled,
+        bool isPlayerDead,
+        bool slotDisconnected,
+        bool hasClientPlayerList,
+        bool vanillaSlotShown)
+    {
+        if (isPlayerControlled) return true;
+        if (isPlayerDead && !slotDisconnected) return true;
+        if (!hasClientPlayerList && vanillaSlotShown && (isPlayerDead || isPlayerControlled)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Normalizes raw playerNotesText populated by vanilla, Coroner, or LethalChinese:
+    /// strips dangling empty "Notes:" / "评语:" / "死因:" headers and joins substantive lines cleanly.
+    /// </summary>
+    internal static string CleanReportNotes(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var sb = new StringBuilder(raw.Length);
+        string[] lines = raw.Replace("\r", string.Empty).Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.Length == 0) continue;
+
+            // Strip bare section headers that carry no actual note/cause body.
+            if (IsBareReportHeader(line)) continue;
+
+            // Strip leading "Notes:" / "评语:" prefix when content follows on the same line.
+            line = StripReportHeaderPrefix(line);
+            if (line.Length == 0) continue;
+
+            if (line.StartsWith("* ", StringComparison.Ordinal))
+                line = line.Substring(2).Trim();
+            else if (line.StartsWith("*", StringComparison.Ordinal))
+                line = line.Substring(1).Trim();
+            if (line.Length == 0) continue;
+
+            if (sb.Length > 0) sb.Append(" · ");
+            sb.Append(line);
+        }
+        return sb.ToString();
+    }
+
+    private static bool IsBareReportHeader(string line) =>
+        line.Equals("Notes:", StringComparison.OrdinalIgnoreCase)
+        || line.Equals("Notes", StringComparison.OrdinalIgnoreCase)
+        || line.Equals("评语:", StringComparison.Ordinal)
+        || line.Equals("评语：", StringComparison.Ordinal)
+        || line.Equals("评语", StringComparison.Ordinal)
+        || line.Equals("死因:", StringComparison.Ordinal)
+        || line.Equals("死因：", StringComparison.Ordinal)
+        || line.Equals("死因", StringComparison.Ordinal)
+        || line.Equals("Cause of Death:", StringComparison.OrdinalIgnoreCase)
+        || line.Equals("Cause of Death", StringComparison.OrdinalIgnoreCase);
+
+    private static string StripReportHeaderPrefix(string line)
+    {
+        string s = StripPrefix(line, "Notes:");
+        if (ReferenceEquals(s, line)) s = StripPrefix(line, "评语:");
+        if (ReferenceEquals(s, line)) s = StripPrefix(line, "评语：");
+        return s.Trim();
+    }
 }
