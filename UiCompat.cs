@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Globalization;
 using System.Text;
 
 namespace AlanTeam.Watch;
@@ -49,6 +50,109 @@ internal static class UiCompat
 {
     private const int MaxExtraNoteLength = 96;
     private const int MaxHintLength = 64;
+
+    internal static readonly string[] ConfigKeys =
+    {
+        "Chinese", "Cards", "Report", "Cameras", "AutoTrackIndoors",
+        "DarknessLift", "DarknessLiftStrength", "IndoorCutaway", "LocalReveal", "ForegroundBlur",
+        "FollowResponse", "FirstPersonFov", "SteamAvatars",
+        "Enable", "Popup",
+        "TrackCamera", "FirstPersonCamera", "CinematicCamera", "VanillaCamera",
+        "PreviousStyle", "NextStyle", "ToggleCrewCards",
+    };
+
+    internal static bool IsChineseCultureName(string name) =>
+        !string.IsNullOrWhiteSpace(name) &&
+        name.Trim().StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Native default language detection: returns true if ALAN_TEAM.LethalChinese is loaded,
+    /// Unity reports a Chinese system language, or the OS/UI culture starts with "zh".
+    /// </summary>
+    internal static bool DetectChineseDefault(
+        bool hasLethalChinese,
+        string cultureNameOverride = null,
+        bool systemLanguageIsChinese = false)
+    {
+        if (hasLethalChinese) return true;
+        if (systemLanguageIsChinese) return true;
+        if (!string.IsNullOrWhiteSpace(cultureNameOverride))
+            return IsChineseCultureName(cultureNameOverride);
+        return IsChineseCultureName(CultureInfo.CurrentUICulture?.Name) ||
+               IsChineseCultureName(CultureInfo.CurrentCulture?.Name) ||
+               IsChineseCultureName(CultureInfo.InstalledUICulture?.Name);
+    }
+
+    internal static string GetConfigDescription(string key, bool zh) => key switch
+    {
+        "Chinese" => zh
+            ? "开启后观战界面与提示使用简体中文，关闭则使用英文（默认自动检测，仅本地，重新进房或重启生效）。"
+            : "Use Simplified Chinese for spectator UI and labels; disable for English (auto-detected by default, local only, restart/rejoin).",
+        "Cards" => zh
+            ? "死亡观战时显示左上目标卡、底部头像条、右上返航投票卡与语音高亮（默认开启，仅本地，即时生效）。"
+            : "Show target plate, crew bar, leave-vote card, and voice indicators while spectating (default true, local only, live).",
+        "Report" => zh
+            ? "返航结算时显示自定义动态报告与印章，关闭后恢复原版结算界面（默认开启，仅本地，即时生效）。"
+            : "Use animated end-of-round results and stamps; disable to restore the vanilla summary (default true, local only, live).",
+        "Cameras" => zh
+            ? "启用跟拍/监视、第一人称、电影多机位等自定义观战镜头，关闭后保持原版视角（默认开启，仅本地，即时生效）。"
+            : "Enable tracking, first-person, and cinematic spectator camera modes (F1-F4); disable for vanilla camera (default true, local only, live).",
+        "AutoTrackIndoors" => zh
+            ? "队友进入设施室内时自动切入 F1 路径跟拍，本次阵亡手动切换视角后停止接管（默认开启，仅本地，即时生效）。"
+            : "Switch to F1 tracking when the watched player enters a facility until you manually change mode this life (default true, local only, live).",
+        "DarknessLift" => zh
+            ? "观战昏暗设施时为本机观战镜头提供温和暗部提亮，不影响场景灯光与存活玩家（默认开启，仅本地，即时生效）。"
+            : "Gentle local brightness boost in dark facilities for your spectator camera only; never affects living players (default true, local only, live).",
+        "DarknessLiftStrength" => zh
+            ? "室内暗部提亮倍率：0 为关闭，1.0 为均衡氛围，2.5 为高亮度（范围 0-2.5，默认 1.0，仅本地，即时生效）。"
+            : "Intensity multiplier for spectator darkness lift: 0 off, 1.0 balanced, 2.5 bright (0-2.5, default 1.0, local only, live).",
+        "IndoorCutaway" => zh
+            ? "急转弯等瞬间被墙遮挡目标时启用透视兜底，关闭后改为严格实体避障（默认开启，仅本地，即时生效）。"
+            : "Fallback wall cutaway when sharp turns momentarily block indoor view; disable for strict collision (default true, local only, live).",
+        "LocalReveal" => zh
+            ? "被墙遮挡时渲染局部透视窗补偿（需开启室内遮挡透视），关闭后改用近裁剪（默认开启，仅本地，即时生效）。"
+            : "Use a cropped local reveal window during occlusion cutaway; disable for near-plane clipping (default true, local only, live).",
+        "ForegroundBlur" => zh
+            ? "兜底透视生效期间柔化目标周围的墙体遮挡边缘（默认开启，仅本地，即时生效）。"
+            : "Soften foreground edges around an occluded indoor target while cutaway is active (default true, local only, live).",
+        "FollowResponse" => zh
+            ? "自定义观战镜头的跟随与转向响应档位：0=慢、1=标准、2=快（范围 0-2，默认 1，仅本地，即时生效）。"
+            : "Camera follow and turn responsiveness: 0 slow, 1 normal, 2 fast (0-2, default 1, local only, live).",
+        "FirstPersonFov" => zh
+            ? "F2 第一人称观战视野角：0 为自动（兼容 FOV Adjust），50-110 为自定义度数（默认 0，仅本地，即时生效）。"
+            : "Custom FOV for F2 first-person spectating: 0 auto (inherits FOV Adjust if installed), 50-110 custom degrees (default 0, local only, live).",
+        "SteamAvatars" => zh
+            ? "在观战卡片与结算面板显示玩家 Steam 头像，关闭后不拉取头像（默认开启，仅本地，重新进房或重启生效）。"
+            : "Fetch Steam profile avatars for spectator cards and round reports (default true, local only, restart/rejoin).",
+        "Enable" => zh
+            ? "启用死亡观战专属文字频道，与 Enhanced-Spectator v5 协议互通（默认开启，仅本地，即时生效）。"
+            : "Enable the dead-player spectator chat channel, protocol-compatible with Enhanced-Spectator v5 (default true, local only, live).",
+        "Popup" => zh
+            ? "收到新观战消息时短暂弹出聊天面板，关闭后仅手动打开聊天查看（默认开启，仅本地，即时生效）。"
+            : "Briefly show the spectator chat overlay when a new message arrives (default true, local only, live).",
+        "TrackCamera" => zh
+            ? "切换跟拍/监视运镜模式的快捷键，设为 None 禁用（默认 F1，仅本地，即时生效）。"
+            : "Key to switch to tracking / fixed monitor camera mode; set None to disable (default F1, local only, live).",
+        "FirstPersonCamera" => zh
+            ? "切换第一人称视角观战的快捷键，设为 None 禁用（默认 F2，仅本地，即时生效）。"
+            : "Key to switch to first-person POV spectating; set None to disable (default F2, local only, live).",
+        "CinematicCamera" => zh
+            ? "切换 12 种风格电影运镜模式的快捷键，设为 None 禁用（默认 F3，仅本地，即时生效）。"
+            : "Key to switch to cinematic camera mode with 12 styles; set None to disable (default F3, local only, live).",
+        "VanillaCamera" => zh
+            ? "恢复游戏原版观战镜头的快捷键，设为 None 禁用（默认 F4，仅本地，即时生效）。"
+            : "Key to restore the vanilla spectator camera; set None to disable (default F4, local only, live).",
+        "PreviousStyle" => zh
+            ? "切换到上一个跟拍/电影运镜风格的快捷键，设为 None 禁用（默认 Z，仅本地，即时生效）。"
+            : "Key to cycle to the previous tracking or cinematic style; set None to disable (default Z, local only, live).",
+        "NextStyle" => zh
+            ? "切换到下一个跟拍/电影运镜风格的快捷键，设为 None 禁用（默认 X，仅本地，即时生效）。"
+            : "Key to cycle to the next tracking or cinematic style; set None to disable (default X, local only, live).",
+        "ToggleCrewCards" => zh
+            ? "短按开关存活船员卡片，长按呼出选人面板点击或按 1-9 切目标，None 禁用（默认 Tab，仅本地，即时生效）。"
+            : "Tap to toggle living crew cards; hold to open target picker (click or press 1-9); None disables (default Tab, local only, live).",
+        _ => string.Empty,
+    };
 
     /// <summary>
     /// Parses vanilla / modded holdButtonToEndGameEarlyVotesText into vote counts and any extra lines

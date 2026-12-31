@@ -990,3 +990,30 @@ foreach (int mHz in new[] { 15, 30, 60, 144 })
         throw new Exception($"Monitor v2 sim regression at {mHz}Hz: repicks={mRepicks} still={mStill:P1}");
 }
 Console.WriteLine("PASS Perspective, Monitor v2 proactive handover, large-lobby settlement, & Steam lobby chat fallback at 15/30/60/144 Hz");
+
+// Native CN/EN language auto-detection & pure single-language config description checks
+if (!UiCompat.DetectChineseDefault(true, "en-US", false)
+    || !UiCompat.DetectChineseDefault(false, "zh-CN", false)
+    || !UiCompat.DetectChineseDefault(false, "zh-TW", false)
+    || !UiCompat.DetectChineseDefault(false, "zh-Hans", false)
+    || !UiCompat.DetectChineseDefault(false, "en-US", true)
+    || UiCompat.DetectChineseDefault(false, "en-US", false)
+    || UiCompat.DetectChineseDefault(false, "ja-JP", false))
+    throw new Exception("DetectChineseDefault matrix failed");
+
+if (UiCompat.ConfigKeys.Length != 22)
+    throw new Exception($"Expected 22 config keys, got {UiCompat.ConfigKeys.Length}");
+
+foreach (string key in UiCompat.ConfigKeys)
+{
+    string zhDesc = UiCompat.GetConfigDescription(key, true);
+    string enDesc = UiCompat.GetConfigDescription(key, false);
+    if (string.IsNullOrWhiteSpace(zhDesc) || zhDesc.Length > 160 || zhDesc.Contains("[中文]"))
+        throw new Exception($"Invalid CN config description for {key} (len={zhDesc.Length}): {zhDesc}");
+    if (string.IsNullOrWhiteSpace(enDesc) || enDesc.Length > 160 || enDesc.Contains("[中文]"))
+        throw new Exception($"Invalid EN config description for {key} (len={enDesc.Length}): {enDesc}");
+    foreach (char descCh in enDesc)
+        if (descCh >= '\u4e00' && descCh <= '\u9fff')
+            throw new Exception($"CJK leak in EN description for {key}: {enDesc}");
+}
+Console.WriteLine("PASS Native CN/EN auto-detection & 22 pure single-language config descriptions (<=160 chars)");

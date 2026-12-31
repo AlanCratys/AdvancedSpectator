@@ -28,5 +28,5 @@ This modified work is available under GNU GPL version 3. Retain LICENSE, this no
 
 Lethal Company, Unity, DunGen, Steam, BepInEx, and Harmony remain the property of their respective authors. This package links only against the locally installed runtime and reads game state and Steam avatars at runtime.
 
-Corresponding source for 1.0.5 (free download via Code → Download ZIP)
-https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.5
+Corresponding source for 1.0.6 (free download via Code → Download ZIP)
+https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.6

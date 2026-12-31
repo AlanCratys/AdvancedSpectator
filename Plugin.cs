@@ -11,14 +11,15 @@ using UnityEngine.Rendering;
 
 namespace AlanTeam.Watch;
 
-[BepInPlugin(Id,"Advanced Spectator","1.0.5")]
+[BepInPlugin(Id,"Advanced Spectator","1.0.6")]
 [BepInDependency("com.example.Advancedfeatures",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("Auuueser.EnhancedSpectator",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("ALAN_TEAM.LethalChinese",BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(LethalConfigBridge.LethalConfigGuid,BepInDependency.DependencyFlags.SoftDependency)]
 [DefaultExecutionOrder(15000)]
 public sealed class Plugin : BaseUnityPlugin
 {
-    const string Id="ALAN_TEAM.AdvancedSpectator";
+    internal const string Id="ALAN_TEAM.AdvancedSpectator";
     static Plugin current;
     readonly Rig rig=new();
     readonly Harmony patcher=new(Id);
@@ -45,31 +46,46 @@ public sealed class Plugin : BaseUnityPlugin
             Logger.LogWarning("Disable Advanced Features or Enhanced Spectator before running Advanced Spectator.");
             return;
         }
-        hudOn=Config.Bind("View","Cards",true,"Show target, crew and speaker indicators.\n[中文] （仅客户端，即时生效，默认 true）开启后死亡观战时显示左上目标卡、底部头像条、右上返航投票卡及语音高亮；关闭后隐藏自定义观战卡片。");
-        reportOn=Config.Bind("View","Report",true,"Show animated round results.\n[中文] （仅客户端，即时生效，默认 true）开启后使用自定义动态返航结算报告与印章；关闭后恢复游戏原版结算界面。");
-        cameras=Config.Bind("View","Cameras",true,"Enable custom spectator camera modes (default F1-F4).\n[中文] （仅客户端，即时生效，默认 true）开启后启用跟拍/监视、第一人称、电影多机位等自定义观战镜头；关闭后保持原版观战镜头。");
-        autoTrackIndoors=Config.Bind("View","AutoTrackIndoors",true,"Automatically enter F1 path tracking when the watched player enters a facility, until you manually pick a camera mode this life.\n[中文] （仅客户端，即时生效，默认 true）队友进入设施室内时自动切入 F1 路径跟拍；本次阵亡内只要你手动切过视角便不再自动接管。");
-        darknessLift=Config.Bind("View","DarknessLift",true,"Gentle local visibility lift inside dark facilities while spectating (affects only your spectator camera, never living players).\n[中文] （仅客户端，即时生效，默认 true）观战室内黑暗区域时为本机观战镜头提供温和暗部提亮，不影响场景灯光或存活玩家。");
-        darknessStrength=Config.Bind("View","DarknessLiftStrength",1.0f,new ConfigDescription("Intensity multiplier for spectator darkness lift (0 = off, 1 = balanced, 2.5 = bright).\n[中文] （仅客户端，即时生效，范围 0.0–2.5，默认 1.0）观战室内暗部提亮强度倍率；0 为关闭，1.0 为均衡氛围，2.5 为高亮度。",new AcceptableValueRange<float>(0f,2.5f)));
-        indoorCutaway=Config.Bind("View","IndoorCutaway",true,
-            "Fallback occlusion cutaway when walls momentarily block the indoor spectator view during sharp turns. Disable for strict solid camera collision.\n[中文] 仅本机观战，即时生效，默认开启。室内运镜优先沿可行空间规划，仅在急转弯等瞬间被墙体挡住时作为兜底启用透视补偿；关闭后改为严格实体避障。");
-        localReveal=Config.Bind("View","LocalReveal",true,
-            "Use a cropped local reveal window as the occlusion fallback when a wall momentarily blocks the target. Disable for cheaper near clipping.\n[中文] 仅本机观战，需开启 IndoorCutaway。仅在墙体瞬间遮挡目标时渲染局部透视窗作兜底补偿，视线通畅时自动关闭；关闭后改用近裁剪。");
-        foregroundBlur=Config.Bind("View","ForegroundBlur",true,
-            "Soften the foreground rim around an occluded indoor subject while fallback cutaway is active.\n[中文] 仅在兜底透视生效期间柔化目标周围的遮挡边缘。仅本机观战，即时生效，默认开启。");
-        followResponse=Config.Bind("View","FollowResponse",1,new ConfigDescription("Camera follow responsiveness: 0 = Slow, 1 = Normal, 2 = Fast.\n[中文] （仅客户端，即时生效，0=慢 / 1=标准 / 2=快，默认 1）自定义观战镜头的跟随与转向响应速度档位。",new AcceptableValueRange<int>(0,2)));
-        firstPersonFov=Config.Bind("View","FirstPersonFov",0f,new ConfigDescription("Custom field of view in F2 first-person spectating (0 = auto: inherits FOV Adjust if installed, otherwise game default; 50–110 = custom degrees).\n[中文] （仅客户端，即时生效，范围 0–110，默认 0）F2 队友第一人称观战的自定义视野角（FOV）；0 表示自动（装有 FOV Adjust 时实时继承其设定值，否则沿用游戏默认视野）。",new AcceptableValueRange<float>(0f,110f)));
-        china=Config.Bind("View","Chinese",plugins.ContainsKey("ALAN_TEAM.LethalChinese"),"Use Chinese labels with a compatible font.\n[中文] （仅客户端，重新进房或重启生效，默认自动检测 LethalChinese）开启后界面与提示使用简体中文标签；关闭后使用英文标签。");
-        pictures=Config.Bind("View","SteamAvatars",true,"Fetch small profile pictures.\n[中文] （仅客户端，重新进房或重启生效，默认 true）开启后在观战卡片与结算面板加载玩家 Steam 头像；关闭后不拉取头像。");
-        chatOn=Config.Bind("Chat","Enable",true,"Enable spectator chat group (protocol-compatible with Enhanced-Spectator v5).\n[中文] （仅客户端，即时生效，默认 true）开启后启用死亡观战专属文字频道（与 Enhanced-Spectator v5 协议互通）；关闭后停用观战频道。");
-        chatPopup=Config.Bind("Chat","Popup",true,"Pop up the spectator chat panel briefly when a new message arrives.\n[中文] （仅客户端，即时生效，默认 true）开启后收到新观战消息时短暂弹出聊天面板；关闭后仅在手动打开时查看。");
-        keyTrack=Config.Bind("Keys","TrackCamera",Key.F1,"Indoor tracking / fixed monitor camera mode (Unity InputSystem Key name, None to disable).\n[中文] （仅客户端，即时生效，默认 F1）切换跟拍/监视运镜模式的快捷键（使用 Unity InputSystem 键名，设为 None 禁用）。");
-        keyPov=Config.Bind("Keys","FirstPersonCamera",Key.F2,"First-person POV camera mode (None to disable).\n[中文] （仅客户端，即时生效，默认 F2）切换第一人称视角观战的快捷键（设为 None 禁用）。");
-        keyFilm=Config.Bind("Keys","CinematicCamera",Key.F3,"Cinematic camera mode with 12 styles (None to disable).\n[中文] （仅客户端，即时生效，默认 F3）切换 12 种风格电影运镜模式的快捷键（设为 None 禁用）。");
-        keyNative=Config.Bind("Keys","VanillaCamera",Key.F4,"Restore vanilla spectator camera (None to disable).\n[中文] （仅客户端，即时生效，默认 F4）恢复游戏原版观战镜头的快捷键（设为 None 禁用）。");
-        keyPrev=Config.Bind("Keys","PreviousStyle",Key.Z,"Cycle to previous tracking / cinematic style (None to disable).\n[中文] （仅客户端，即时生效，默认 Z）切换到上一个跟拍/电影运镜风格的快捷键（设为 None 禁用）。");
-        keyNext=Config.Bind("Keys","NextStyle",Key.X,"Cycle to next tracking / cinematic style (None to disable).\n[中文] （仅客户端，即时生效，默认 X）切换到下一个跟拍/电影运镜风格的快捷键（设为 None 禁用）。");
-        keyCards=Config.Bind("Keys","ToggleCrewCards",Key.Tab,"Short press: toggle living crew cards panel. Hold: open cursor player selector to pick a spectate target (None to disable).\n[中文] （仅客户端，即时生效，默认 Tab）短按展开或折叠右下角存活船员卡片列表；长按呼出观战选人面板，可用鼠标点击或数字 1-9 直接切换观战目标（设为 None 禁用）。");
+        bool sysZh=Application.systemLanguage==SystemLanguage.Chinese
+            || Application.systemLanguage==SystemLanguage.ChineseSimplified
+            || Application.systemLanguage==SystemLanguage.ChineseTraditional;
+        bool defaultZh=UiCompat.DetectChineseDefault(plugins.ContainsKey("ALAN_TEAM.LethalChinese"),null,sysZh);
+        bool chinaDescZh=LethalConfigBridge.TryPeekOrphan(Config,"View","Chinese",out string savedChinese)
+            && bool.TryParse(savedChinese.Trim(),out bool parsedZh)
+            ? parsedZh
+            : defaultZh;
+        china=Config.Bind("View","Chinese",defaultZh,UiCompat.GetConfigDescription("Chinese",chinaDescZh));
+        bool zh=china.Value;
+
+        hudOn=Config.Bind("View","Cards",true,UiCompat.GetConfigDescription("Cards",zh));
+        reportOn=Config.Bind("View","Report",true,UiCompat.GetConfigDescription("Report",zh));
+        cameras=Config.Bind("View","Cameras",true,UiCompat.GetConfigDescription("Cameras",zh));
+        autoTrackIndoors=Config.Bind("View","AutoTrackIndoors",true,UiCompat.GetConfigDescription("AutoTrackIndoors",zh));
+        darknessLift=Config.Bind("View","DarknessLift",true,UiCompat.GetConfigDescription("DarknessLift",zh));
+        darknessStrength=Config.Bind("View","DarknessLiftStrength",1.0f,new ConfigDescription(UiCompat.GetConfigDescription("DarknessLiftStrength",zh),new AcceptableValueRange<float>(0f,2.5f)));
+        indoorCutaway=Config.Bind("View","IndoorCutaway",true,UiCompat.GetConfigDescription("IndoorCutaway",zh));
+        localReveal=Config.Bind("View","LocalReveal",true,UiCompat.GetConfigDescription("LocalReveal",zh));
+        foregroundBlur=Config.Bind("View","ForegroundBlur",true,UiCompat.GetConfigDescription("ForegroundBlur",zh));
+        followResponse=Config.Bind("View","FollowResponse",1,new ConfigDescription(UiCompat.GetConfigDescription("FollowResponse",zh),new AcceptableValueRange<int>(0,2)));
+        firstPersonFov=Config.Bind("View","FirstPersonFov",0f,new ConfigDescription(UiCompat.GetConfigDescription("FirstPersonFov",zh),new AcceptableValueRange<float>(0f,110f)));
+        pictures=Config.Bind("View","SteamAvatars",true,UiCompat.GetConfigDescription("SteamAvatars",zh));
+        chatOn=Config.Bind("Chat","Enable",true,UiCompat.GetConfigDescription("Enable",zh));
+        chatPopup=Config.Bind("Chat","Popup",true,UiCompat.GetConfigDescription("Popup",zh));
+        keyTrack=Config.Bind("Keys","TrackCamera",Key.F1,UiCompat.GetConfigDescription("TrackCamera",zh));
+        keyPov=Config.Bind("Keys","FirstPersonCamera",Key.F2,UiCompat.GetConfigDescription("FirstPersonCamera",zh));
+        keyFilm=Config.Bind("Keys","CinematicCamera",Key.F3,UiCompat.GetConfigDescription("CinematicCamera",zh));
+        keyNative=Config.Bind("Keys","VanillaCamera",Key.F4,UiCompat.GetConfigDescription("VanillaCamera",zh));
+        keyPrev=Config.Bind("Keys","PreviousStyle",Key.Z,UiCompat.GetConfigDescription("PreviousStyle",zh));
+        keyNext=Config.Bind("Keys","NextStyle",Key.X,UiCompat.GetConfigDescription("NextStyle",zh));
+        keyCards=Config.Bind("Keys","ToggleCrewCards",Key.Tab,UiCompat.GetConfigDescription("ToggleCrewCards",zh));
+
+        LethalConfigBridge.TryRegister(
+            patcher,zh,
+            china,hudOn,reportOn,cameras,autoTrackIndoors,darknessLift,darknessStrength,
+            indoorCutaway,localReveal,foregroundBlur,followResponse,firstPersonFov,pictures,
+            chatOn,chatPopup,
+            keyTrack,keyPov,keyFilm,keyNative,keyPrev,keyNext,keyCards,
+            Logger);
         try
         {
             patcher.PatchAll(typeof(Events));
@@ -79,7 +95,7 @@ public sealed class Plugin : BaseUnityPlugin
             chat=new SpectatorChat();
             current=this;
 
-            Logger.LogInfo("Advanced Spectator 1.0.5-beta.20261226.4 ready.");
+            Logger.LogInfo("Advanced Spectator 1.0.6 ready.");
         }
         catch(Exception e){patcher.UnpatchSelf();Logger.LogError(e);}
     }
@@ -161,7 +177,7 @@ public sealed class Plugin : BaseUnityPlugin
             }
             if(UiCompat.IsFailureLatchedForHost(failed,ReferenceEquals(h,host)))
             {
-                chat?.Tick(h,round,me,false,china.Value,chatOn.Value,chatPopup.Value);
+                chat?.Tick(h,round,me,false,CanLabelChinese(h),chatOn.Value,chatPopup.Value);
                 return;
             }
 
@@ -180,7 +196,7 @@ public sealed class Plugin : BaseUnityPlugin
             // Always tick spectator chat while in-game (alive or dead) so the host/client social channel stays synced
             // and both AdvancedSpectator and Enhanced-Spectator peers can exchange spectator chat messages.
             chat?.EnsureFontUpdateCompat(patcher);
-            chat?.Tick(h,round,me,deadHud && !menuOpen && !reporting,china.Value,chatOn.Value,chatPopup.Value);
+            chat?.Tick(h,round,me,deadHud && !menuOpen && !reporting,CanLabelChinese(h),chatOn.Value,chatPopup.Value);
 
             if(!deadHud && ui==null)return;
             Attach(h);

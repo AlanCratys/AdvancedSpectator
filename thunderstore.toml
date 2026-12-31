@@ -4,8 +4,8 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "ALAN_TEAM"
 name = "AdvancedSpectator"
-versionNumber = "1.0.5"
-description = "Spectate with indoor tracking, fixed monitors, optional wall cutaways, first-person and 12 cinematic views. Includes crew HUD, spectator chat and round reports. 室内跟拍、定点监视、局部透视、观战群聊与返航结算。"
+versionNumber = "1.0.6"
+description = "Client-side spectator overhaul: indoor tracking, CCTV monitors, POV, 12 cinematic shots, Hold-Tab picker, dead chat, 48p reports & LethalConfig UI. 纯客机观战升级：跟拍监视、队友第一人称、12机位、选人面板、观战群聊、48人结算与局内双语设置。"
 websiteUrl = "https://github.com/AlanCratys/AdvancedSpectator"
 containsNsfwContent = false
 

@@ -1,7 +1,7 @@
 <h1 align="center">Advanced Spectator</h1>
 
 <p align="center">
-  <img alt="Version 1.0.5" src="https://img.shields.io/badge/Version-1.0.5-E35B18?style=flat-square&labelColor=24282C">
+  <img alt="Version 1.0.6" src="https://img.shields.io/badge/Version-1.0.6-E35B18?style=flat-square&labelColor=24282C">
   <img alt="Lethal Company V81" src="https://img.shields.io/badge/Lethal%20Company-V81-E35B18?style=flat-square&labelColor=24282C">
   <img alt="BepInEx 5" src="https://img.shields.io/badge/BepInEx-5-526D82?style=flat-square&labelColor=24282C">
   <img alt="Client-Side" src="https://img.shields.io/badge/Client--Side-Yes-2F8F6B?style=flat-square&labelColor=24282C">
@@ -18,50 +18,56 @@
   <a href="#中文">中文</a> · <a href="#english">English</a>
 </p>
 
-## 1.0.5 · Advanced Spectator
+## 1.0.6 · Advanced Spectator
 
-阵亡后，用一个自然松弛的镜头跟着队友进厂，或把机位留在走廊尽头等他们走入画面。按 `F4` 随时回到原版观战。
+阵亡后不再干等——用丝滑跟拍或监控视角陪队友进厂，随时切队友第一人称、12 种电影机位或长按 `Tab` 秒切目标，还能在阵亡专属群聊吐槽、查看动态返航结算报告。按 `F4` 随时回到原版观战。
 
-Follow a teammate into the facility with a relaxed steadicam camera, or hold a single shot down the hall as they walk into frame. Press `F4` at any time to return to vanilla spectating.
+Turn waiting after death into the best seat on the moon. Follow teammates smoothly through dark corridors, switch to CCTV monitors, first-person POV, or 12 cinematic shots, pick targets fast by holding `Tab`, chat with dead teammates, and view animated end-of-day reports—or press `F4` anytime for vanilla spectating.
 
-### 观战界面与结算 / Spectator HUD and round report
+| 谁需要安装？ / Who needs to install? | 实际体验 / What you get |
+|:--|:--|
+| **仅自己安装 / Client-only** | 全部观战镜头、观战 HUD、选人面板、动态返航结算直接生效，不影响原版计分与奖励。<br>Full cameras, HUD, target picker, and round reports work solo without affecting vanilla scoring. |
+| **多人阵亡群聊 / Dead spectator chat** | 房主装了本模组或 Enhanced Spectator 直接互通；即使房主是纯原版，Steam 房间里已装本模组的阵亡队友也能自动互通群聊（存活队友看不到）。<br>Works natively with modded hosts, and automatically uses a Steam Lobby fallback so dead modded teammates can still chat under a vanilla host (hidden from living crew). |
+| **同机冲突提醒 / Same-PC conflicts** | 请停用 **Advanced Features** 与 **Enhanced Spectator**，避免镜头与界面重叠。<br>Disable **Advanced Features** and **Enhanced Spectator** on the same client. |
 
-发言时头像亮起，短按 `Tab` 折叠存活名单、长按 `Tab` 打开观战选人面板，长按右键投票返航。结算按原版数据展示评语、废料总值、罚款和经验，最多显示 48 人。
+### 观战界面、选人面板与返航结算 / Spectator HUD, Target Picker & Round Report
 
-Speaking players light up. Tap `Tab` for the living roster, hold `Tab` to open the quick target picker, or hold RMB to vote for departure. The report shows vanilla notes, scrap value, fines and XP for up to 48 players.
+发言时头像自动亮起，短按 `Tab` 展开/收起存活名单，长按 `Tab` 弹出多列选人面板（鼠标点选或按 `1–9` 直切，大房找人超省心），长按右键投票飞船提前返航。动态返航结算展示原版评语、废料总值、罚款与经验，最多支持 48 人大房。
+
+Speaking teammates light up automatically. Tap `Tab` to toggle the living roster, hold `Tab` to open a quick multi-column target picker (click or press `1–9`), and hold RMB to vote for early takeoff. The animated round report displays vanilla notes, scrap value, fines, and XP for lobbies up to 48 players.
 
 | 阵亡席、群聊与返航投票 | 返航结算，最后盖下评级章 |
 |:--:|:--:|
 | ![阵亡席、群聊与返航投票 / Spectator roster, chat and departure vote](assets/readme/hud-chat-vote.gif) | ![返航结算，最后盖下评级章 / Round report and final grade stamp](assets/readme/round-report.gif) |
 | Spectator roster, chat and departure vote | Round report and final grade stamp |
 
-### F1 · 跟拍与定点监视 / Tracking and monitor
+### F1 · 跟拍与定点监视 / Tracking and Fixed Monitor
 
-用 `Z` / `X` 切换。跟拍沿队友走过的路线顺滑转弯；定点监视采用前方预判性部署，提前落在队友行进走廊或下一间房的高位斜角，持续遮挡或走远后才沿走廊顺滑换位。
+用 `Z` / `X` 在跟拍与监控之间切换。跟拍沿着队友走过的路线顺滑穿门转弯；定点监视会提前落位在队友前方走廊或下一间房的高位斜角，视野被持续遮挡或队友走远后才稳稳换位。
 
-Switch with `Z` / `X`. Tracking follows the player's walked path smoothly. The fixed monitor deploys predictively ahead along the upcoming corridor or next room so one steady vantage covers approach and pass-through, relocating cleanly only when occluded or out of range.
+Switch between Tracking and Monitor with `Z` / `X`. Tracking glides along your teammate's path through doors and turns. Fixed Monitor picks a steady high-angle vantage ahead along the upcoming corridor or next room, only relocating cleanly when your view stays blocked or they move out of range.
 
 | 跟拍穿门，镜头跟着转弯 | 机位留在栈桥，队友走远 |
 |:--:|:--:|
 | ![跟拍穿门，镜头跟着转弯 / Follow the turn through the doorway](assets/readme/travelling-indoor.gif) | ![机位留在栈桥，队友走远 / Hold the catwalk as the player recedes](assets/readme/monitor-indoor.gif) |
 | Follow the turn through the doorway | Hold the catwalk as the player recedes |
 
-### 室内遮挡与移动 / Indoor movement
+### 室内遮挡与丝滑跟拍 / Smooth Indoor Tracking & Wall Fallback
 
-`1.0.5` 将室内 F1 跟拍重构为足迹纯追踪与零过冲临界阻尼云台：紧致死区过滤细微晃动、停步自然归中且急停折返不甩头，楼梯间与矿井主动绕开护栏和铁丝网、避免钻入金属格栅下方，也支持随时动鼠标微调视角（防轻微手抖，松手约 0.75 秒后快速平滑回正）。定点监视改用前方预判性部署，局部透视仍仅在实墙瞬间遮挡时作为兜底介入。
+室内 F1 跟拍会自动过滤原地细微晃动、停步自然归中且急停折返不甩头，在楼梯间和矿井里主动避开护栏和铁丝网、不会钻到金属格栅下方。观战时动一下鼠标就能临时环顾四周，松手约 0.75 秒后平滑回正；仅在急转弯被实墙瞬间遮挡时才自动触发局部透视作为兜底。
 
-`1.0.5` reworks indoor F1 tracking around footprint pure-pursuit and a zero-overshoot critically-damped gimbal: a compact deadzone calms micro-sway, pauses recenter cleanly without overshooting on hard stops, routing clears stairwell handrails and mineshaft chain-link fences without dropping under grating, and temporary mouse look filters resting-hand tremor while recentering smoothly after ~0.75s idle. Fixed monitors now deploy predictively ahead along corridors and rooms, keeping local cutaway strictly as a transient solid-wall fallback.
+Indoor F1 tracking filters out small footstep wobble, recenters cleanly when teammates stop without whipping around on sharp turns, and steers clear of stairwell railings and mineshaft fences instead of clipping under metal grating. Move your mouse anytime to peek around temporarily (it smoothly recenters after ~0.75s idle). Local wall cutaway only kicks in briefly if a solid wall momentarily blocks your view.
 
 | 局部透视，墙后只显出队友周围（指定墙外机位） | 冲刺回门口，镜头跟过转角 |
 |:--:|:--:|
 | ![局部透视，墙后只显出队友周围（指定墙外机位） / Reveal around the player from a staged wall-side view](assets/readme/wall-reveal.gif) | ![冲刺回门口，镜头跟过转角 / Follow the sprint back to the exit](assets/readme/sprint.gif) |
 | Reveal around the player from a staged wall-side view | Follow the sprint back to the exit |
 
-### 室外与传送 · F1 / Outside and across the entrance
+### 室外航拍与进出传送 · F1 / Outdoor Aerial & Entrance Transitions
 
-室外可切到航拍。远距离传送后，跟拍镜头沿原视线方向缓入缓出，不必切到俯视。
+在室外按 `Z` / `X` 可切换广角航拍，把队友的撤离路线尽收眼底；进出设施大门传送后，跟拍镜头沿原视角方向平滑衔接落位，不再突兀跳切。
 
-Outdoors, switch to an aerial view for a wider shot. After a long teleport, tracking keeps the previous viewing direction and eases into place without switching overhead.
+Outdoors, press `Z` / `X` for an aerial view that frames the route back to the ship. After teleporting through facility entrances, the camera keeps your viewing direction and eases smoothly back into place without jarring snaps.
 
 | 从身后拉开，看到峡谷路线 | 进厂传送后，镜头减速落到身后 |
 |:--:|:--:|
@@ -70,20 +76,20 @@ Outdoors, switch to an aerial view for a wider shot. After a long teleport, trac
 
 ### F2 · 队友第一人称 / Teammate POV
 
-镜头会隐藏挡住视线的装饰，并缓和队友视角的突然抖动。
+直接从队友的视角感受惊险瞬间，自动隐藏挡住镜头的头饰，并柔化远端视角的剧烈抖动（装有 `FOV Adjust` 时默认实时继承你的自定义视野角）。
 
-The camera hides obstructing cosmetics and smooths sudden jolts in the teammate's view.
+Watch right through your teammate's eyes with obstructing cosmetics hidden and sudden head jolts smoothed out. Automatically matches your live `FOV Adjust` setting when installed.
 
 | F2 从队友眼中看峡谷 | F2 第一人称 → F4 原版 → F1 跟拍 |
 |:--:|:--:|
 | ![F2 从队友眼中看峡谷 / F2 through the player’s eyes](assets/readme/first-person.gif) | ![F2 第一人称 → F4 原版 → F1 跟拍 / F2 POV → F4 vanilla → F1 tracking](assets/readme/cinematic-transitions.gif) |
 | F2 through the player’s eyes | F2 POV → F4 vanilla → F1 tracking |
 
-### F3 · 12 种电影机位 / 12 cinematic shots
+### F3 · 12 种电影机位 / 12 Cinematic Shots
 
-用 `Z` / `X` 切换机位，滚轮调整距离。每组对照同一类构图下的两种拍法。
+按 `F3` 进入电影模式，用 `Z` / `X` 切换 12 种运镜风格，滚轮随时调节远近距离。
 
-Cycle shots with `Z` / `X` and adjust distance with the mouse wheel. Each pair compares two ways to frame the player.
+Press `F3` for cinematic mode, cycle through all 12 framing styles with `Z` / `X`, and scroll the mouse wheel to zoom.
 
 #### 左右对照 / Side tracking
 
@@ -127,50 +133,51 @@ Cycle shots with `Z` / `X` and adjust distance with the mouse wheel. Each pair c
 | ![11 闪灵跟拍，背后平视穿过灌木 / Shining follow at backpack height](assets/readme/film-11.gif) | ![12 居中，背包保持在画面中线 / Keep the backpack on the centerline](assets/readme/film-12.gif) |
 | Shining follow at backpack height | Keep the backpack on the centerline |
 
+---
+
 ## 中文
 
-### 默认操作
+### 快捷操作
 
-| 操作 | 按键 |
+| 操作 | 默认按键 |
 |:--|:--|
-| 路径跟拍 / 定点监控（室外航拍） | `F1` |
-| 队友第一人称 | `F2` |
+| 路径跟拍 / 定点监视（室外切换航拍） | `F1` |
+| 队友第一人称视角 | `F2` |
 | 12 种电影机位 | `F3` |
-| 返回原版观战视角 | `F4` |
-| 切换 F1 模式 / F3 机位 | `Z` / `X` |
-| 室内 F1 临时微调视角（松手约 0.75 秒回正） | `移动鼠标` |
-| 拉近 / 拉远观战距离 | `鼠标滚轮` |
+| 返回游戏原版观战 | `F4` |
+| 切换 F1 模式 / 切换 F3 电影机位 | `Z` / `X` |
+| 室内 F1 临时环顾（松手约 0.75 秒自动回正） | `移动鼠标` |
+| 拉近 / 拉远镜头距离 | `鼠标滚轮` |
 | 展开 / 收起存活船员名单 | `短按 Tab` |
-| 打开多列选人面板（点击或 `1–9` 直切目标） | `长按 Tab` |
+| 打开多列选人面板（左键点击或按 `1–9` 直切目标） | `长按 Tab` |
 | 投票飞船提前返航 | `长按右键` |
-| 切换观战目标 | `鼠标左键`（原版操作） |
+| 切换下一位观战目标 | `鼠标左键`（原版） |
 
-在 `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg` 的 `[Keys]` 中可修改 F1–F4、Z、X 和 Tab，设为 `None` 可禁用对应按键。聊天和暂停菜单期间会自动屏蔽快捷键。
+打字聊天或打开暂停菜单时，所有快捷键都会自动屏蔽，不会误触。
 
-### 安装
+### 局内调参与原生中英文检测
 
-适用于 **Lethal Company V81 + BepInExPack 5.4.2100**。在 Gale、r2modman 或 Thunderstore Mod Manager 中安装 `ALAN_TEAM-AdvancedSpectator`，或将压缩包内的 `BepInEx` 目录合并到游戏同名目录。
+模组内置**原生中英文自动检测**：会自动识别已安装的 `LethalChinese` 与当前系统语言，中文环境下配置文件与局内设置菜单全中文展示，英文环境全英文展示（也可在 `[View] Chinese` 手动切换；若未安装中文字体，观战 HUD 会自动回退英文避免方块乱码）。
 
-### 兼容
+安装 **LethalConfig** 后，全部 22 项设置会自动归类为「`01 观战视图`」「`02 观战聊天`」与默认折叠的「`03 按键绑定`」三个清爽抽屉（不装 `LethalConfig` 也可正常运行），绝大多数设置（镜头开关、补光亮度、跟拍速度、第一人称 FOV、局部透视与全部快捷键）都可在游戏内**即时修改生效**，无需重启；也可手动编辑 `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`（按键设为 `None` 可禁用，界面按键提示会同步更新）。
 
-- **仅自己安装**：即可使用镜头、观战界面和结算，不改变原版计分与奖励。
-- **阵亡群聊**：房主启用本模组或 Enhanced Spectator 时走原生频道互通；若房主未安装观战模组，在 Steam 联机房自动切入大厅互通兜底通道，已装本模组的队友仍可实时互发消息，存活玩家看不到。
-- **同一客户端**：请勿同时启用 Advanced Features 或 Enhanced Spectator，以免镜头与界面冲突。
-- **常见模组协同**：
-  - **LethalChinese**：检测到后默认启用中文界面与中文字体。
-  - **AntiCheat / QuickerVote / MajorityVote**：右上角返航投票卡自动显示房主一票起飞提示、长按进度百分比及第三方投票附加文本。
-  - **SpectateEnemies**：切至观察怪物时自动交还相机控制权，左上目标卡同步展示怪物名、缩放倍率、鬼女孩目标与切回按键提示，并在其菜单打开时暂停本模组热键。
-  - **Coroner**：返航结算面板实时同步延迟写入的死因评语并支持换行显示。
-  - **CullFactory / FOV Adjust / HostRandomSize / FontUpdate**：自动跳过局部透视窗多余地牢剔除；`F2` 默认实时继承 `FOV Adjust` 视野；平滑适配体型缩放队友；兼容 `FontUpdate` 观战回车聊天。
-  - **BetterClock / PikminStyledClock / MoreCompany / OpenBodyCams**：左上角目标卡自动避让常驻及宽幅时钟；第一人称下自动隐藏挡住视线的头饰并保留其他相机模组的隐藏状态。
+- **设施里太暗看不清？** 在 `[View]` 调高 `DarknessLiftStrength`（默认 `1.0`，范围 `0–2.5`，设为 `0` 关闭补光）；F2 第一人称与原版观战默认保持游戏原汁原味的照明。
+- **想省一点渲染性能？** 默认开启局部透视（`LocalReveal`）和边缘柔焦（`ForegroundBlur`），且仅在墙体瞬间挡住队友时才介入。低配电脑可关闭 `LocalReveal` 降低开销，或关闭 `IndoorCutaway` 恢复纯实体碰撞避障。
+- **习惯自己决定什么时候切跟拍？** `AutoTrackIndoors` 默认开启，队友进厂时自动切入 F1 跟拍；你只要在本次阵亡期间手动切过镜头，它就不会再自动抢镜头。也可关闭它全程手动控制。
+- **镜头转得太慢或太急？** 调整 `FollowResponse`：`0` 慢速稳重、`1` 标准（默认）、`2` 快速紧跟。
 
-### 画面与性能
+### 安装与兼容
 
-室内 F1 和 F3 使用柔和补光。可在 `[View]` 调整 `DarknessLiftStrength`（默认 `1`，设为 `0` 关闭）。第一人称与原版观战保留游戏自身照明。
+适用于 **Lethal Company V81 + BepInExPack 5.4.2100**。推荐直接通过 Gale、r2modman 或 Thunderstore Mod Manager 安装 `ALAN_TEAM-AdvancedSpectator`。
 
-在 `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg` 的 `[View]` 中调整。默认开启局部透视（`LocalReveal`）和边缘柔焦（`ForegroundBlur`）。墙体过厚或角色紧贴门框时，仍可能有短暂遮挡、亮度差异或地面切面。如需降低额外渲染开销，可关闭 `LocalReveal`。关闭 `IndoorCutaway` 会同时停用这两项，恢复实体避障。按 F4 可返回原版观战。
-
-`AutoTrackIndoors` 默认开启，进厂时自动跟拍。手动选过镜头后，本次阵亡期间不再自动接管。`FollowResponse` 可选慢速（0）、标准（1）、快速（2）。
+- **同机停用同类模组**：请勿同时启用 `Advanced Features` 或 `Enhanced Spectator`，避免镜头与观战 HUD 冲突。
+- **常见模组开箱兼容**：
+  - **LethalChinese / 原生中英文检测**：自动识别 `LethalChinese` 与系统语言并输出纯中文或纯英文配置与菜单，配合中文字体直接显示简体中文观战 HUD。
+  - **AntiCheat / QuickerVote / MajorityVote**：右上角投票卡自动显示房主一票起飞提示、长按进度百分比及第三方投票附加文本。
+  - **SpectateEnemies**：切去观察怪物时自动交出相机控制权，左上目标卡自动显示怪物名、缩放倍率、鬼女孩目标与返回提示，打开其菜单时自动暂停快捷键。
+  - **Coroner**：返航结算面板实时同步死因评语并支持换行显示。
+  - **CullFactory / FOV Adjust / HostRandomSize / FontUpdate**：配合 `CullFactory` 透视时不丢房间墙体；`F2` 默认实时继承 `FOV Adjust` 视野；平滑适配缩小/放大的队友体型；兼容 `FontUpdate` 观战回车聊天。
+  - **BetterClock / PikminStyledClock / MoreCompany / OpenBodyCams**：左上角目标卡自动避开常驻及宽幅时钟；第一人称自动隐藏遮挡视线的头饰，不破坏其他相机模组的隐藏状态。
 
 ### 灵感来源与致谢
 
@@ -181,50 +188,51 @@ Cycle shots with `Z` / `X` and adjust distance with the mouse wheel. Each pair c
 
 > **AI 辅助开发声明**：本模组的代码、文档与测试均在 AI 辅助下完成，并已勾选 Thunderstore `AI Generated` 标签以供区分。
 
+---
+
 ## English
 
-### Default controls
+### Controls
 
 | Action | Default Input |
 |:--|:--|
-| Path Tracking / Monitor (Aerial outdoors) | `F1` |
+| Path Tracking / Fixed Monitor (Aerial outdoors) | `F1` |
 | Teammate First-Person POV | `F2` |
 | 12 Cinematic Camera Styles | `F3` |
 | Return to Vanilla Spectator Camera | `F4` |
-| Switch Tracking Mode / Cinematic Style | `Z` / `X` |
+| Switch F1 Mode / Cycle F3 Cinematic Shot | `Z` / `X` |
 | Temporary Look Offset in Indoor F1 (recenters after ~0.75s) | `Move Mouse` |
 | Zoom Camera Distance | `Mouse Wheel` |
 | Toggle Living Crew Roster | `Tap Tab` |
-| Open Multi-Column Target Picker (click or `1–9`) | `Hold Tab` |
+| Open Multi-Column Target Picker (click or press `1–9`) | `Hold Tab` |
 | Vote for Ship to Leave Early | `Hold RMB` |
 | Switch Spectated Player | `LMB` (Vanilla) |
 
-F1–F4, Z, X and Tab can be rebound under `[Keys]` in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg` (set `None` to disable), and on-screen hints update automatically. Chat and pause menus suspend shortcuts.
+Shortcuts pause automatically while chatting or in the pause menu.
 
-### Installation
+### In-Game Tuning & Native Language Auto-Detection
 
-For **Lethal Company V81 + BepInExPack 5.4.2100**, install `ALAN_TEAM-AdvancedSpectator` through Gale, r2modman or Thunderstore Mod Manager. For manual installation, merge the archive's `BepInEx` folder into the one in your game directory.
+The mod includes **native CN/EN language auto-detection**: it automatically detects `LethalChinese` and your OS/system language so `.cfg` comments and in-game settings render in pure English or pure Chinese (you can still override `[View] Chinese` anytime, and HUD labels automatically fall back to English if no CJK font is installed).
 
-### Compatibility
+With **LethalConfig** installed (optional, zero hard dependency), all 22 settings are neatly organized into `01 Spectator View`, `02 Spectator Chat`, and a default-collapsed `03 Keybinds` drawer. Almost every option—camera toggles, indoor visibility fill, follow speed, F2 FOV, wall cutaway, and all hotkeys—updates **live in-game without restarting** (language and Steam avatars apply on next lobby/restart). You can also edit `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg` directly (set any key to `None` to disable it; HUD hints update automatically).
 
-- **Client only**: Cameras, HUD and reports work with just your installation. Vanilla scoring and rewards stay unchanged.
-- **Spectator chat**: Works natively with hosts running this mod or Enhanced Spectator, and automatically falls back to a Steam Lobby member-data channel when the host has no spectator mod installed (dead players with this mod can still chat without leaking to living players).
-- **On the same client**: Disable Advanced Features and Enhanced Spectator to avoid camera and HUD conflicts.
-- **Third-party mod interoperability**:
-  - **LethalChinese**: Automatically enables Chinese labels and font support when detected.
-  - **AntiCheat / QuickerVote / MajorityVote**: Top-right departure vote card displays host one-vote autopilot notices, live hold progress percentages, and custom vote notes.
-  - **SpectateEnemies**: Automatically hands back camera control when spectating enemies, displays the monster name, zoom level, Ghost Girl target and control hints on the top-left card, and pauses hotkeys while its menu is open.
-  - **Coroner**: End-of-round report cards stay in sync with late cause-of-death updates and wrap longer notes when space permits.
-  - **CullFactory / FOV Adjust / HostRandomSize / FontUpdate**: Marks the local reveal camera with `SkipCulling`, inherits live `FOV Adjust` values in `F2`, adapts follow framing to scaled players, and preserves dead-chat Enter routing with `FontUpdate`.
-  - **BetterClock / PikminStyledClock / MoreCompany / OpenBodyCams**: Automatically shifts the top-left card below visible narrow or wide top-left clocks, hides obstructing MoreCompany cosmetics in first-person POV, and preserves external camera hide states.
+- **Too dark inside facilities?** Adjust `DarknessLiftStrength` under `[View]` (default `1.0`, range `0–2.5`, set `0` to turn off). F2 POV and vanilla spectating keep original game lighting.
+- **Want extra FPS on lower-end GPUs?** Local wall reveal (`LocalReveal`) and soft edges (`ForegroundBlur`) only activate briefly when a wall blocks your view. Disable `LocalReveal` for lighter rendering, or turn off `IndoorCutaway` to use strict solid camera collision.
+- **Prefer manual camera switching?** `AutoTrackIndoors` starts F1 tracking when your teammate enters the facility, and stops taking over for the rest of that death once you pick a mode manually. Disable it if you never want auto-switching.
+- **Want snappier or lazier tracking?** Change `FollowResponse` to `0` (Slow), `1` (Normal, default), or `2` (Fast).
 
-### Display and performance
+### Installation & Compatibility
 
-`AutoTrackIndoors` starts tracking on entry until you manually select a view for that life. Set `FollowResponse` to slow (0), normal (1) or fast (2).
+Built for **Lethal Company V81 + BepInExPack 5.4.2100**. Install `ALAN_TEAM-AdvancedSpectator` via Gale, r2modman, or Thunderstore Mod Manager.
 
-F1 and F3 use soft indoor fill. Adjust `DarknessLiftStrength` under `[View]` (default `1`, `0` disables it). First-person and vanilla views retain the game's lighting.
-
-Under `[View]` in `BepInEx/config/ALAN_TEAM.AdvancedSpectator.cfg`, local reveal (`LocalReveal`) and edge softness (`ForegroundBlur`) default to on. Thick walls and tight doorways may cause brief occlusion, brightness differences or clipped floors. Disable `LocalReveal` to reduce rendering cost. Disabling `IndoorCutaway` turns off both effects and restores solid camera collision. Press F4 for native spectating.
+- **Avoid duplicate spectator mods**: Disable `Advanced Features` and `Enhanced Spectator` on the same client.
+- **Plays nicely with popular mods**:
+  - **LethalChinese & Native Language Detection**: Auto-detects `LethalChinese` and OS locale for clean single-language configs and menus, and renders Simplified Chinese HUD labels when a compatible font is present.
+  - **AntiCheat / QuickerVote / MajorityVote**: Top-right vote card shows host one-vote autopilot banners, live hold progress percentages, and custom vote notes.
+  - **SpectateEnemies**: Smoothly yields camera control when spectating monsters, shows the enemy name, zoom level, Ghost Girl target, and return hints on the top-left card, and pauses hotkeys while its menu is open.
+  - **Coroner**: End-of-round reports pick up delayed cause-of-death notes and wrap longer text cleanly.
+  - **CullFactory / FOV Adjust / HostRandomSize / FontUpdate**: Keeps rooms visible through local wall cutaways with `CullFactory`, inherits live `FOV Adjust` values in `F2`, adapts camera framing for resized teammates, and keeps dead-chat Enter submission working with `FontUpdate`.
+  - **BetterClock / PikminStyledClock / MoreCompany / OpenBodyCams**: Automatically shifts the top-left card clear of visible narrow or wide clocks, hides obstructing head cosmetics in first-person POV, and respects other camera mods' visibility states.
 
 ### Inspiration & Credits
 
@@ -235,4 +243,4 @@ See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), and [BUILD.md](BUILD.md) for lic
 
 > **AI Disclosure**: This mod's code, documentation, and tests were developed with AI assistance and tagged with `AI Generated` on Thunderstore for transparency.
 
-[完整对应源码与构建说明 · Corresponding source and build files · v1.0.5](https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.5)
+[完整对应源码与构建说明 · Corresponding source and build files · v1.0.6](https://github.com/AlanCratys/AdvancedSpectator/tree/v1.0.6)
